@@ -22,6 +22,7 @@ _QUARTERLY_ITEMS = {
     'saleq': 'revenue',
     'cogsq': 'cost_of_goods_sold',
     'oiadpq': 'operating_income',
+    'xintq': 'interest_expense',
     'niq': 'net_income',
     'atq': 'total_assets',
     'ltq': 'total_liabilities',
@@ -50,7 +51,8 @@ _YTD_ITEMS = {
 }
 
 METRICS = [
-    'revenue', 'cost_of_goods_sold', 'gross_profit', 'operating_income', 'net_income',
+    'revenue', 'cost_of_goods_sold', 'gross_profit', 'operating_income',
+    'interest_expense', 'net_income',
     'total_assets', 'total_liabilities', 'shareholders_equity', 'cash_and_equivalents',
     'current_assets', 'current_liabilities', 'property_plant_equipment', 'long_term_debt',
     'short_term_debt', 'retained_earnings', 'preferred_stock', 'minority_interest',
@@ -72,6 +74,8 @@ def load_fundamentals(
     share-class links ``J`` so secondary classes such as DISCK resolve).
 
     All metrics are returned in dollars (Compustat's millions are scaled up).
+    ``interest_expense`` is Compustat ``xintq``, already a discrete quarterly
+    income-statement amount (no year-to-date differencing needed).
     Cash-flow items (including ``dividends``, ``debt_issuance`` and
     ``debt_repayment``) are discrete quarterly amounts, as positive magnitudes.
     ``preferred_stock`` and ``minority_interest`` are balance-sheet values and
