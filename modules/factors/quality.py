@@ -124,45 +124,6 @@ def operating_profitability(data: pd.DataFrame) -> pd.DataFrame:
     result['op_be'] = trailing_operating_income / (assets - liabilities)
     return drop_invalid_factor(result, 'op_be')
 
-def return_on_equity(data: pd.DataFrame) -> pd.DataFrame:
-    """Calculate the canonical return on equity factor.
-
-    Construction:
-        ``ROE = TTM net income / book equity(t)``
-
-    Required cached columns:
-        ``ticker``, ``period_end``, ``net_income``, ``total_assets``, and
-        ``total_liabilities``.
-
-    Point-in-time handling:
-        Net income is summed over four unique fiscal quarters and divided by
-        current point-in-time book equity.
-
-    Args:
-        data (pd.DataFrame): Point-in-time data containing ``ticker``,
-            ``period_end``, ``net_income``, ``total_assets``, and
-            ``total_liabilities`` columns.
-
-    Returns:
-        pd.DataFrame: Copy of the data with a non-null ``roe`` factor column.
-    """
-    require_columns(
-        data,
-        {
-            'ticker',
-            'period_end',
-            'net_income',
-            'total_assets',
-            'total_liabilities',
-        },
-    )
-    result = data.copy()
-    trailing_net_income = calculate_trailing_sum(result, 'net_income', quarters=4)
-    assets = pd.to_numeric(result['total_assets'], errors='coerce')
-    liabilities = pd.to_numeric(result['total_liabilities'], errors='coerce')
-    result['roe'] = trailing_net_income / (assets - liabilities)
-    return drop_invalid_factor(result, 'roe')
-
 def capital_turnover(data: pd.DataFrame) -> pd.DataFrame:
     """Calculate capital turnover.
 
@@ -657,5 +618,4 @@ __all__ = [
     'operating_profitability',
     'qmj_profitability',
     'quarterly_return_on_assets',
-    'return_on_equity',
 ]
