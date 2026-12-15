@@ -8,6 +8,7 @@ import pandas as pd
 from modules.factors.accruals import *
 from modules.factors.investment import *
 from modules.factors.momentum import *
+from modules.factors.profitability import *
 from modules.factors.quality import *
 from modules.factors.value import *
 
@@ -287,6 +288,51 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
     'eleven_one_seasonality_nonannual': {
         'column': 'seas_11_1na',
         'func': eleven_one_seasonality_nonannual,
+        'direction': 'high',
+    },
+    'dollar_volume_variation': {
+        'column': 'dolvol_var_126d',
+        'func': dollar_volume_variation,
+        'direction': 'low',
+    },
+    'return_net_operating_assets': {
+        'column': 'ebit_bev',
+        'func': return_net_operating_assets,
+        'direction': 'high',
+    },
+    'profit_margin': {
+        'column': 'ebit_sales',
+        'func': profit_margin,
+        'direction': 'high',
+    },
+    'piotroski_f_score': {
+        'column': 'f_score',
+        'func': piotroski_f_score,
+        'direction': 'high',
+    },
+    'quarterly_return_on_equity': {
+        'column': 'niq_be',
+        'func': quarterly_return_on_equity,
+        'direction': 'high',
+    },
+    'operating_cash_flow_to_assets': {
+        'column': 'ocf_assts',
+        'func': operating_cash_flow_to_assets,
+        'direction': 'high',
+    },
+    'turnover_variation': {
+        'column': 'turnover_var_126d',
+        'func': turnover_variation,
+        'direction': 'low',
+    },
+    'operating_profit_to_book_equity': {
+        'column': 'ope_be',
+        'func': operating_profit_to_book_equity,
+        'direction': 'high',
+    },
+    'operating_profit_to_lagged_book_equity': {
+        'column': 'ope_bel1',
+        'func': operating_profit_to_lagged_book_equity,
         'direction': 'high',
     },
 }
