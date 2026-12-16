@@ -6,6 +6,7 @@ from typing import Literal, TypeAlias, TypedDict
 import pandas as pd
 
 from modules.factors.accruals import *
+from modules.factors.debt_issuance import *
 from modules.factors.investment import *
 from modules.factors.momentum import *
 from modules.factors.profitability import *
@@ -334,6 +335,36 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'column': 'ope_bel1',
         'func': operating_profit_to_lagged_book_equity,
         'direction': 'high',
+    },
+    'abnormal_capex': {
+        'column': 'capex_abn',
+        'func': abnormal_capex,
+        'direction': 'low',
+    },
+    'book_debt_growth': {
+        'column': 'debt_gr3',
+        'func': book_debt_growth,
+        'direction': 'low',
+    },
+    'financial_liabilities_change': {
+        'column': 'fnl_gr1_a',
+        'func': financial_liabilities_change,
+        'direction': 'low',
+    },
+    'noncurrent_operating_liabilities_change': {
+        'column': 'ncol_gr1_a',
+        'func': noncurrent_operating_liabilities_change,
+        'direction': 'low',
+    },
+    'net_financial_assets_change': {
+        'column': 'nfna_gr1_a',
+        'func': net_financial_assets_change,
+        'direction': 'high',
+    },
+    'net_operating_assets_to_assets': {
+        'column': 'noa_assts',
+        'func': net_operating_assets_to_assets,
+        'direction': 'low',
     },
 }
 
