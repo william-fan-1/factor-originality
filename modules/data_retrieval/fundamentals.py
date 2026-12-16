@@ -36,6 +36,8 @@ _QUARTERLY_ITEMS = {
     'req': 'retained_earnings',
     'pstkq': 'preferred_stock',
     'mibtq': 'minority_interest',
+    'ivstq': 'short_term_investments',
+    'ivaoq': 'investment_and_advances',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -56,7 +58,7 @@ METRICS = [
     'total_assets', 'total_liabilities', 'shareholders_equity', 'cash_and_equivalents',
     'current_assets', 'current_liabilities', 'property_plant_equipment', 'long_term_debt',
     'short_term_debt', 'retained_earnings', 'preferred_stock', 'minority_interest',
-    'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
+    'short_term_investments', 'investment_and_advances', 'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
 ]
 
@@ -78,8 +80,9 @@ def load_fundamentals(
     income-statement amount (no year-to-date differencing needed).
     Cash-flow items (including ``dividends``, ``debt_issuance`` and
     ``debt_repayment``) are discrete quarterly amounts, as positive magnitudes.
-    ``preferred_stock`` and ``minority_interest`` are balance-sheet values and
-    are left null where Compustat reports nothing.
+    ``preferred_stock``, ``minority_interest``, ``short_term_investments``
+    (``ivstq``) and ``investment_and_advances`` (``ivaoq``) are balance-sheet
+    values and are left null where Compustat reports nothing.
 
     Point-in-time handling:
         ``filing_date`` is the earnings report date (``rdq``) plus one day, since
