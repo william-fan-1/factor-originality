@@ -44,6 +44,8 @@ _QUARTERLY_ITEMS = {
     'invtq': 'inventories',
     'ppegtq': 'gross_property_plant_equipment',
     'rectq': 'receivables',
+    'xsgaq': 'selling_general_admin',
+    'txtq': 'income_taxes',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -67,6 +69,7 @@ METRICS = [
     'short_term_debt', 'retained_earnings', 'preferred_stock', 'minority_interest',
     'short_term_investments', 'investment_and_advances', 'intangible_assets', 'other_assets', 'other_liabilities',
     'inventories', 'gross_property_plant_equipment', 'receivables',
+    'selling_general_admin', 'income_taxes',
     'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
     'research_and_development',
@@ -96,7 +99,9 @@ def load_fundamentals(
     ``intangible_assets`` (``intanq``), ``other_assets`` (``aoq``),
     ``other_liabilities`` (``loq``), ``inventories`` (``invtq``) and
     ``gross_property_plant_equipment`` (``ppegtq``) and ``receivables``
-    (``rectq``). ``research_and_development`` is Compustat ``xrdy`` (year-to-date,
+    (``rectq``). ``selling_general_admin`` (``xsgaq``) and ``income_taxes``
+    (``txtq``) are discrete quarterly income-statement amounts, null where
+    Compustat reports nothing. ``research_and_development`` is Compustat ``xrdy`` (year-to-date,
     differenced to discrete quarters, since ``xrdq`` is often blank in Q4); it is
     null where the firm reports no R&D.
 
