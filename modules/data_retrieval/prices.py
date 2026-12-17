@@ -35,7 +35,9 @@ def retrieve_prices(
             (``cfacpr``) and share (``cfacshr``) adjustment factors as
             ``price_adjustment_factor`` and ``share_adjustment_factor``.
             ``shares_outstanding * share_adjustment_factor`` is split-comparable
-            across dates.
+            across dates. ``mktrf``, ``smb``, ``hml`` and ``rf`` are the Fama-French
+            daily factors (decimal returns, same value for every security on a
+            date; null on dates the factor file does not cover).
     """
     if lookback_months < 0:
         raise ValueError('lookback_months must be non-negative')
@@ -56,8 +58,11 @@ def retrieve_prices(
                d.ret,
                d.shrout * 1000       AS shares_outstanding,
                d.cfacpr              AS price_adjustment_factor,
-               d.cfacshr             AS share_adjustment_factor
+               d.cfacshr             AS share_adjustment_factor,
+               f.mktrf, f.smb, f.hml, f.rf
         FROM crsp.dsf AS d
+        LEFT JOIN ff.factors_daily AS f
+          ON f.date = d.date
         WHERE d.permno IN %(permnos)s
           AND d.date >= %(start)s
           AND d.date <  %(end)s
@@ -74,12 +79,14 @@ def retrieve_prices(
     numeric = [
         'close', 'split_adjusted_close', 'high', 'low', 'volume', 'ret', 'shares_outstanding',
         'price_adjustment_factor', 'share_adjustment_factor',
+        'mktrf', 'smb', 'hml', 'rf',
     ]
     prices[numeric] = prices[numeric].astype('float64')
     return prices.assign(adjusted_close=_total_return_index(prices))[
         ['permno', 'date', 'close', 'adjusted_close', 'split_adjusted_close',
          'high', 'low', 'volume', 'ret', 'shares_outstanding',
-         'price_adjustment_factor', 'share_adjustment_factor']
+         'price_adjustment_factor', 'share_adjustment_factor',
+         'mktrf', 'smb', 'hml', 'rf']
     ]
 
 
