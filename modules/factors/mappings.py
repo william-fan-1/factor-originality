@@ -14,6 +14,7 @@ from modules.factors.momentum import *
 from modules.factors.profit_growth import *
 from modules.factors.profitability import *
 from modules.factors.quality import *
+from modules.factors.seasonality import *
 from modules.factors.value import *
 
 FactorFunction = Callable[[pd.DataFrame], pd.DataFrame]
@@ -592,6 +593,41 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
     'qmj_growth': {
         'column': 'qmj_growth',
         'func': qmj_growth,
+        'direction': 'high',
+    },
+    'market_correlation': {
+        'column': 'corr_1260d',
+        'func': market_correlation,
+        'direction': 'low',
+    },
+    'coskewness': {
+        'column': 'coskew_21d',
+        'func': coskewness,
+        'direction': 'low',
+    },
+    'net_debt_issuance_to_assets': {
+        'column': 'dbnetis_at',
+        'func': net_debt_issuance_to_assets,
+        'direction': 'low',
+    },
+    'taxable_income_to_book_income': {
+        'column': 'pi_nix',
+        'func': taxable_income_to_book_income,
+        'direction': 'high',
+    },
+    'annual_seasonality_years_two_to_five': {
+        'column': 'seas_2_5an',
+        'func': annual_seasonality_years_two_to_five,
+        'direction': 'high',
+    },
+    'annual_seasonality_years_six_to_ten': {
+        'column': 'seas_6_10an',
+        'func': annual_seasonality_years_six_to_ten,
+        'direction': 'high',
+    },
+    'short_term_investments_change': {
+        'column': 'sti_gr1a',
+        'func': short_term_investments_change,
         'direction': 'high',
     },
 }
