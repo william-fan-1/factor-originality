@@ -8,6 +8,7 @@ import pandas as pd
 from modules.factors.accruals import *
 from modules.factors.debt_issuance import *
 from modules.factors.investment import *
+from modules.factors.low_leverage import *
 from modules.factors.momentum import *
 from modules.factors.profitability import *
 from modules.factors.quality import *
@@ -415,6 +416,51 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'column': 'ppeinv_gr1_a',
         'func': ppe_inventory_change,
         'direction': 'low',
+    },
+    'liquidity_of_market_assets': {
+        'column': 'aliq_mat',
+        'func': liquidity_of_market_assets,
+        'direction': 'low',
+    },
+    'book_leverage': {
+        'column': 'at_be',
+        'func': book_leverage,
+        'direction': 'low',
+    },
+    'cash_to_assets': {
+        'column': 'cash_at',
+        'func': cash_to_assets,
+        'direction': 'high',
+    },
+    'net_debt_to_price': {
+        'column': 'netdebt_me',
+        'func': net_debt_to_price,
+        'direction': 'low',
+    },
+    'altman_z_score': {
+        'column': 'z_score',
+        'func': altman_z_score,
+        'direction': 'high',
+    },
+    'high_low_bid_ask_spread': {
+        'column': 'bidaskhl_21d',
+        'func': high_low_bid_ask_spread,
+        'direction': 'high',
+    },
+    'rd_to_sales': {
+        'column': 'rd_sale',
+        'func': rd_to_sales,
+        'direction': 'high',
+    },
+    'rd_capital_to_assets': {
+        'column': 'rd5_at',
+        'func': rd_capital_to_assets,
+        'direction': 'high',
+    },
+    'tangibility': {
+        'column': 'tangibility',
+        'func': tangibility,
+        'direction': 'high',
     },
 }
 
