@@ -4,9 +4,11 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    book_equity,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
+    numeric_column,
     require_columns,
 )
 
@@ -516,6 +518,82 @@ def qmj_profitability(data: pd.DataFrame) -> pd.DataFrame:
     result['qmj_prof'] = aggregate.groupby(result['date']).transform(_zscore)
     return drop_invalid_factor(result, 'qmj_prof')
 
+def qmj_growth(data: pd.DataFrame) -> pd.DataFrame:
+    """Calculate the canonical quality-minus-junk growth factor - Asness, Frazzini, and Pedersen (2019).
+
+    Construction:
+        ``ZV(ZV(GPOA_CH5) + ZV(ROE_CH5) + ZV(ROA_CH5) + ZV(CFOA_CH5) + ZV(GMAR_CH5))``,
+        where ``ZV`` is the cross-sectional z-score of the cross-sectional rank
+        and each component is a five-year change in a ratio:
+        ``GP/AT``, ``NI/BE``, ``NI/AT``, ``OCF/AT`` and ``GP/SALE``, each as
+        ``X_t - X_{t-60}``. JKP: ``qmj_growth``, Table 8 p. 30 (components in
+        Table 6 p. 24).
+
+    Implementation notes:
+        ``ZV`` ranks each component within the date's cross section (all rows
+        with a value on that date, not only index members) before the z-score,
+        as in Table 4. Higher is better for every component. All five components
+        are required. Existing ``qmj_profitability`` z-scores raw values rather
+        than ranks, so the two scores are built slightly differently. Book equity
+        is shareholders' equity less preferred stock (no deferred taxes cached).
+        Ratios are not restricted to positive denominators, as the PDF states no
+        such rule for these variables.
+
+    Required cached columns:
+        ``ticker``, ``date``, ``period_end``, ``gross_profit``, ``revenue``,
+        ``net_income``, ``operating_cash_flow``, ``total_assets``,
+        ``shareholders_equity``, and ``preferred_stock``.
+
+    Point-in-time handling:
+        TTM flows are four-quarter sums and the ``t-60`` months lag is 20 unique
+        fiscal quarters, so the first valid signal needs five years of quarterly
+        history. The cross-sectional ranks use only same-date rows.
+
+    Args:
+        data (pd.DataFrame): Point-in-time data containing the columns above.
+
+    Returns:
+        pd.DataFrame: Copy of the data with a non-null ``qmj_growth`` factor column.
+    """
+    require_columns(
+        data,
+        {
+            'ticker', 'date', 'period_end', 'gross_profit', 'revenue',
+            'net_income', 'operating_cash_flow', 'total_assets',
+            'shareholders_equity', 'preferred_stock',
+        },
+    )
+    result = data.copy()
+    result['date'] = pd.to_datetime(result['date'], errors='raise')
+    gross_profit = calculate_trailing_sum(result, 'gross_profit', quarters=4)
+    sales = calculate_trailing_sum(result, 'revenue', quarters=4)
+    net_income = calculate_trailing_sum(result, 'net_income', quarters=4)
+    cash_flow = calculate_trailing_sum(result, 'operating_cash_flow', quarters=4)
+    assets = numeric_column(result, 'total_assets')
+    equity = book_equity(result)
+    ratios = {
+        'gpoa': gross_profit / assets,
+        'roe': net_income / equity,
+        'roa': net_income / assets,
+        'cfoa': cash_flow / assets,
+        'gmar': gross_profit / sales,
+    }
+    components = pd.DataFrame(
+        {
+            name: ratio - lag_quarterly_values(result, ratio, quarters=20)
+            for name, ratio in ratios.items()
+        },
+        index=result.index,
+    ).replace([np.inf, -np.inf], np.nan)
+    dates = result['date']
+    ranks = components.groupby(dates).rank(method='average')
+    standardized = ranks.groupby(dates).transform(_zscore)
+    aggregate = standardized.sum(axis=1, skipna=False)
+    result['qmj_growth'] = aggregate.groupby(dates).transform(
+        lambda values: _zscore(values.rank(method='average'))
+    )
+    return drop_invalid_factor(result, 'qmj_growth')
+
 def assets_turnover(data: pd.DataFrame) -> pd.DataFrame:
     """Calculate assets turnover.
 
@@ -616,6 +694,7 @@ __all__ = [
     'operating_profit_to_assets',
     'operating_profit_to_lagged_assets',
     'operating_profitability',
+    'qmj_growth',
     'qmj_profitability',
     'quarterly_return_on_assets',
 ]

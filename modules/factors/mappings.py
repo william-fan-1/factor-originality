@@ -589,6 +589,11 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'func': tax_expense_change,
         'direction': 'high',
     },
+    'qmj_growth': {
+        'column': 'qmj_growth',
+        'func': qmj_growth,
+        'direction': 'high',
+    },
 }
 
 
