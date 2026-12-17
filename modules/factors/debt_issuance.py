@@ -6,7 +6,9 @@ from modules.factors.utils import (
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
+    numeric_column,
     require_columns,
+    total_debt,
 )
 
 def abnormal_capex(data: pd.DataFrame) -> pd.DataFrame:
@@ -37,7 +39,7 @@ def abnormal_capex(data: pd.DataFrame) -> pd.DataFrame:
         data, {'ticker', 'period_end', 'capital_expenditures', 'revenue'}
     )
     result = data.copy()
-    result['_capex_magnitude'] = _numeric(result, 'capital_expenditures').abs()
+    result['_capex_magnitude'] = numeric_column(result, 'capital_expenditures').abs()
     capex = calculate_trailing_sum(result, '_capex_magnitude', quarters=4)
     sales = calculate_trailing_sum(result, 'revenue', quarters=4)
     result = result.drop(columns='_capex_magnitude')
@@ -79,7 +81,7 @@ def book_debt_growth(data: pd.DataFrame) -> pd.DataFrame:
         data, {'ticker', 'period_end', 'long_term_debt', 'short_term_debt'}
     )
     result = data.copy()
-    debt = _total_debt(result)
+    debt = total_debt(result)
     result['debt_gr3'] = debt / lag_quarterly_values(result, debt, quarters=12) - 1
     return drop_invalid_factor(result, 'debt_gr3')
 
@@ -117,7 +119,7 @@ def financial_liabilities_change(data: pd.DataFrame) -> pd.DataFrame:
     result = data.copy()
     liabilities = _financial_liabilities(result)
     change = liabilities - lag_quarterly_values(result, liabilities, quarters=4)
-    result['fnl_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['fnl_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'fnl_gr1_a')
 
 def net_financial_assets_change(data: pd.DataFrame) -> pd.DataFrame:
@@ -157,12 +159,12 @@ def net_financial_assets_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     financial_assets = (
-        _numeric(result, 'short_term_investments').fillna(0.0)
-        + _numeric(result, 'investment_and_advances').fillna(0.0)
+        numeric_column(result, 'short_term_investments').fillna(0.0)
+        + numeric_column(result, 'investment_and_advances').fillna(0.0)
     )
     net_assets = financial_assets - _financial_liabilities(result)
     change = net_assets - lag_quarterly_values(result, net_assets, quarters=4)
-    result['nfna_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['nfna_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'nfna_gr1_a')
 
 def net_operating_assets_to_assets(data: pd.DataFrame) -> pd.DataFrame:
@@ -200,21 +202,21 @@ def net_operating_assets_to_assets(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    assets = _numeric(result, 'total_assets')
-    current_assets = _numeric(result, 'current_assets')
-    current_liabilities = _numeric(result, 'current_liabilities')
+    assets = numeric_column(result, 'total_assets')
+    current_assets = numeric_column(result, 'current_assets')
+    current_liabilities = numeric_column(result, 'current_liabilities')
     operating_assets = (
-        (current_assets - _numeric(result, 'cash_and_equivalents'))
+        (current_assets - numeric_column(result, 'cash_and_equivalents'))
         + (
             assets - current_assets
-            - _numeric(result, 'investment_and_advances').fillna(0.0)
+            - numeric_column(result, 'investment_and_advances').fillna(0.0)
         )
     )
     operating_liabilities = (
-        (current_liabilities - _numeric(result, 'short_term_debt').fillna(0.0))
+        (current_liabilities - numeric_column(result, 'short_term_debt').fillna(0.0))
         + (
-            _numeric(result, 'total_liabilities') - current_liabilities
-            - _numeric(result, 'long_term_debt')
+            numeric_column(result, 'total_liabilities') - current_liabilities
+            - numeric_column(result, 'long_term_debt')
         )
     )
     result['noa_assts'] = (operating_assets - operating_liabilities) / assets
@@ -256,39 +258,13 @@ def noncurrent_operating_liabilities_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     liabilities = (
-        _numeric(result, 'total_liabilities')
-        - _numeric(result, 'current_liabilities')
-        - _numeric(result, 'long_term_debt')
+        numeric_column(result, 'total_liabilities')
+        - numeric_column(result, 'current_liabilities')
+        - numeric_column(result, 'long_term_debt')
     )
     change = liabilities - lag_quarterly_values(result, liabilities, quarters=4)
-    result['ncol_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['ncol_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'ncol_gr1_a')
-
-def _numeric(data: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a column to numeric values.
-
-    Args:
-        data (pd.DataFrame): Data containing ``column``.
-        column (str): Column to convert.
-
-    Returns:
-        pd.Series: Numeric column with unparseable entries set to ``NaN``.
-    """
-    return pd.to_numeric(data[column], errors='coerce')
-
-def _total_debt(data: pd.DataFrame) -> pd.Series:
-    """Calculate JKP ``DEBT* = DLTT + DLC``, allowing one item to be missing.
-
-    Args:
-        data (pd.DataFrame): Data containing ``long_term_debt`` and
-            ``short_term_debt``.
-
-    Returns:
-        pd.Series: Total debt, ``NaN`` only where both items are missing.
-    """
-    return _numeric(data, 'long_term_debt').add(
-        _numeric(data, 'short_term_debt'), fill_value=0.0
-    )
 
 def _financial_liabilities(data: pd.DataFrame) -> pd.Series:
     """Calculate JKP ``FNL* = DEBT* + PSTK*``, treating missing preferred stock as zero.
@@ -300,7 +276,7 @@ def _financial_liabilities(data: pd.DataFrame) -> pd.Series:
     Returns:
         pd.Series: Financial liabilities, ``NaN`` where both debt items are missing.
     """
-    return _total_debt(data) + _numeric(data, 'preferred_stock').fillna(0.0)
+    return total_debt(data) + numeric_column(data, 'preferred_stock').fillna(0.0)
 
 __all__ = [
     'abnormal_capex',

@@ -4,12 +4,16 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    book_equity,
     calculate_trailing_sum,
     drop_invalid_factor,
+    lag_by_months,
     lag_quarterly_values,
+    numeric_column,
+    prepare_daily,
     require_columns,
+    total_debt,
 )
-from modules.factors.value import _lag_by_months
 
 
 def altman_z_score(data: pd.DataFrame) -> pd.DataFrame:
@@ -55,26 +59,26 @@ def altman_z_score(data: pd.DataFrame) -> pd.DataFrame:
             'depreciation_amortization',
         },
     )
-    result = _prepare_daily(data)
-    assets = _numeric(result, 'total_assets')
+    result = prepare_daily(data)
+    assets = numeric_column(result, 'total_assets')
     assets = assets.where(assets > 0)
-    liabilities = _numeric(result, 'total_liabilities')
+    liabilities = numeric_column(result, 'total_liabilities')
     liabilities = liabilities.where(liabilities > 0)
     result['_ebitda'] = (
-        _numeric(result, 'operating_income')
-        + _numeric(result, 'depreciation_amortization')
+        numeric_column(result, 'operating_income')
+        + numeric_column(result, 'depreciation_amortization')
     )
-    result['_sales'] = _numeric(result, 'revenue')
+    result['_sales'] = numeric_column(result, 'revenue')
     ebitda = calculate_trailing_sum(result, '_ebitda', quarters=4)
     sales = calculate_trailing_sum(result, '_sales', quarters=4)
     result = result.drop(columns=['_ebitda', '_sales'])
     market_equity = _market_cap_at_period_end(result)
     result['z_score'] = (
         1.2 * (
-            _numeric(result, 'current_assets')
-            - _numeric(result, 'current_liabilities')
+            numeric_column(result, 'current_assets')
+            - numeric_column(result, 'current_liabilities')
         ) / assets
-        + 1.4 * _numeric(result, 'retained_earnings') / assets
+        + 1.4 * numeric_column(result, 'retained_earnings') / assets
         + 3.3 * ebitda / assets
         + 0.6 * market_equity / liabilities
         + 1.0 * sales / assets
@@ -118,9 +122,9 @@ def high_low_bid_ask_spread(data: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: Copy of the data with a non-null ``bidaskhl_21d`` factor column.
     """
     require_columns(data, {'ticker', 'date', 'high', 'low'})
-    result = _prepare_daily(data)
-    high = _numeric(result, 'high')
-    low = _numeric(result, 'low')
+    result = prepare_daily(data)
+    high = numeric_column(result, 'high')
+    low = numeric_column(result, 'low')
     valid = (high > 0) & (low > 0) & (high >= low)
     high = high.where(valid)
     low = low.where(valid)
@@ -172,9 +176,9 @@ def book_leverage(data: pd.DataFrame) -> pd.DataFrame:
         data, {'total_assets', 'shareholders_equity', 'preferred_stock'}
     )
     result = data.copy()
-    book_equity = _book_equity(result)
-    result['at_be'] = _numeric(result, 'total_assets') / book_equity.where(
-        book_equity > 0
+    equity = book_equity(result)
+    result['at_be'] = numeric_column(result, 'total_assets') / equity.where(
+        equity > 0
     )
     return drop_invalid_factor(result, 'at_be')
 
@@ -201,8 +205,8 @@ def cash_to_assets(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'cash_and_equivalents', 'total_assets'})
     result = data.copy()
-    assets = _numeric(result, 'total_assets')
-    result['cash_at'] = _numeric(result, 'cash_and_equivalents') / assets.where(
+    assets = numeric_column(result, 'total_assets')
+    result['cash_at'] = numeric_column(result, 'cash_and_equivalents') / assets.where(
         assets > 0
     )
     return drop_invalid_factor(result, 'cash_at')
@@ -235,8 +239,8 @@ def rd_to_sales(data: pd.DataFrame) -> pd.DataFrame:
         data, {'ticker', 'period_end', 'research_and_development', 'revenue'}
     )
     result = data.copy()
-    result['_rd'] = _numeric(result, 'research_and_development')
-    result['_sales'] = _numeric(result, 'revenue')
+    result['_rd'] = numeric_column(result, 'research_and_development')
+    result['_sales'] = numeric_column(result, 'revenue')
     research = calculate_trailing_sum(result, '_rd', quarters=4)
     sales = calculate_trailing_sum(result, '_sales', quarters=4)
     result = result.drop(columns=['_rd', '_sales'])
@@ -274,7 +278,7 @@ def rd_capital_to_assets(data: pd.DataFrame) -> pd.DataFrame:
         {'ticker', 'period_end', 'research_and_development', 'total_assets'},
     )
     result = data.copy()
-    result['_rd'] = _numeric(result, 'research_and_development')
+    result['_rd'] = numeric_column(result, 'research_and_development')
     annual = calculate_trailing_sum(result, '_rd', quarters=4)
     result = result.drop(columns='_rd')
     capital = annual.copy()
@@ -282,7 +286,7 @@ def rd_capital_to_assets(data: pd.DataFrame) -> pd.DataFrame:
         capital = capital + (1 - 0.2 * years) * lag_quarterly_values(
             result, annual, quarters=4 * years
         )
-    assets = _numeric(result, 'total_assets')
+    assets = numeric_column(result, 'total_assets')
     result['rd5_at'] = capital / assets.where(assets > 0)
     return drop_invalid_factor(result, 'rd5_at')
 
@@ -317,12 +321,12 @@ def tangibility(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    assets = _numeric(result, 'total_assets')
+    assets = numeric_column(result, 'total_assets')
     result['tangibility'] = (
-        _numeric(result, 'cash_and_equivalents')
-        + 0.715 * _numeric(result, 'receivables')
-        + 0.547 * _numeric(result, 'inventories')
-        + 0.535 * _numeric(result, 'gross_property_plant_equipment')
+        numeric_column(result, 'cash_and_equivalents')
+        + 0.715 * numeric_column(result, 'receivables')
+        + 0.547 * numeric_column(result, 'inventories')
+        + 0.535 * numeric_column(result, 'gross_property_plant_equipment')
     ) / assets.where(assets > 0)
     return drop_invalid_factor(result, 'tangibility')
 
@@ -366,22 +370,22 @@ def liquidity_of_market_assets(data: pd.DataFrame) -> pd.DataFrame:
             'shareholders_equity', 'preferred_stock',
         },
     )
-    result = _prepare_daily(data)
-    cash = _numeric(result, 'cash_and_equivalents')
-    current_assets = _numeric(result, 'current_assets')
-    assets = _numeric(result, 'total_assets')
+    result = prepare_daily(data)
+    cash = numeric_column(result, 'cash_and_equivalents')
+    current_assets = numeric_column(result, 'current_assets')
+    assets = numeric_column(result, 'total_assets')
     liquidity = (
         cash
         + 0.75 * (current_assets - cash)
         + 0.5 * (
             assets - current_assets
-            - _numeric(result, 'intangible_assets').fillna(0.0)
+            - numeric_column(result, 'intangible_assets').fillna(0.0)
         )
     )
     market_assets = (
-        assets - _book_equity(result) + _numeric(result, 'market_cap')
+        assets - book_equity(result) + numeric_column(result, 'market_cap')
     )
-    prior = _lag_by_months(result, market_assets, months=12)
+    prior = lag_by_months(result, market_assets, months=12)
     result['aliq_mat'] = liquidity / prior.where(prior > 0)
     return drop_invalid_factor(result, 'aliq_mat')
 
@@ -418,55 +422,10 @@ def net_debt_to_price(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    debt = _numeric(result, 'long_term_debt').add(
-        _numeric(result, 'short_term_debt'), fill_value=0.0
-    )
-    net_debt = debt - _numeric(result, 'cash_and_equivalents').fillna(0.0)
-    market_cap = _numeric(result, 'market_cap')
+    net_debt = total_debt(result) - numeric_column(result, 'cash_and_equivalents').fillna(0.0)
+    market_cap = numeric_column(result, 'market_cap')
     result['netdebt_me'] = net_debt / market_cap.where(market_cap > 0)
     return drop_invalid_factor(result, 'netdebt_me')
-
-
-def _numeric(data: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a column to numeric values.
-
-    Args:
-        data (pd.DataFrame): Data containing ``column``.
-        column (str): Column to convert.
-
-    Returns:
-        pd.Series: Numeric column with unparseable entries set to ``NaN``.
-    """
-    return pd.to_numeric(data[column], errors='coerce')
-
-
-def _book_equity(data: pd.DataFrame) -> pd.Series:
-    """Calculate book equity as shareholders' equity less preferred stock.
-
-    Args:
-        data (pd.DataFrame): Data containing ``shareholders_equity`` and
-            ``preferred_stock``.
-
-    Returns:
-        pd.Series: Book equity, treating missing preferred stock as zero.
-    """
-    return _numeric(data, 'shareholders_equity') - _numeric(
-        data, 'preferred_stock'
-    ).fillna(0.0)
-
-
-def _prepare_daily(data: pd.DataFrame) -> pd.DataFrame:
-    """Sort a daily panel by ticker and date with normalized dates.
-
-    Args:
-        data (pd.DataFrame): Daily data containing ``ticker`` and ``date``.
-
-    Returns:
-        pd.DataFrame: Sorted copy with a fresh index.
-    """
-    result = data.copy()
-    result['date'] = pd.to_datetime(result['date'], errors='raise')
-    return result.sort_values(['ticker', 'date']).reset_index(drop=True)
 
 
 def _market_cap_at_period_end(data: pd.DataFrame) -> pd.Series:
@@ -488,7 +447,7 @@ def _market_cap_at_period_end(data: pd.DataFrame) -> pd.Series:
         targets = pd.DatetimeIndex(period_end.loc[group.index])
         positions = dates.searchsorted(targets, side='right') - 1
         valid = (positions >= 0) & ~np.isnat(targets.to_numpy())
-        caps = _numeric(group, 'market_cap').to_numpy(dtype='float64')
+        caps = numeric_column(group, 'market_cap').to_numpy(dtype='float64')
         values = np.full(len(group), np.nan, dtype='float64')
         values[valid] = caps[positions[valid]]
         output.loc[group.index] = values

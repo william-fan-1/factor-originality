@@ -445,16 +445,159 @@ def require_columns(data: pd.DataFrame, columns: set[str]) -> None:
     if missing:
         raise ValueError(f'Missing required columns: {", ".join(sorted(missing))}')
 
+def numeric_column(data: pd.DataFrame, column: str) -> pd.Series:
+    """Coerce a column to numeric values.
+
+    Args:
+        data (pd.DataFrame): Data containing ``column``.
+        column (str): Column to convert.
+
+    Returns:
+        pd.Series: Numeric column with unparseable entries set to ``NaN``.
+    """
+    return pd.to_numeric(data[column], errors='coerce')
+
+
+def book_equity(data: pd.DataFrame) -> pd.Series:
+    """Calculate book equity as shareholders' equity less preferred stock.
+
+    Args:
+        data (pd.DataFrame): Data containing ``shareholders_equity`` and
+            ``preferred_stock``.
+
+    Returns:
+        pd.Series: Book equity, treating missing preferred stock as zero.
+    """
+    return numeric_column(data, 'shareholders_equity') - numeric_column(
+        data, 'preferred_stock'
+    ).fillna(0.0)
+
+
+def total_debt(data: pd.DataFrame) -> pd.Series:
+    """Calculate JKP ``DEBT* = DLTT + DLC``, allowing one item to be missing.
+
+    Args:
+        data (pd.DataFrame): Data containing ``long_term_debt`` and
+            ``short_term_debt``.
+
+    Returns:
+        pd.Series: Total debt, ``NaN`` only where both items are missing.
+    """
+    return numeric_column(data, 'long_term_debt').add(
+        numeric_column(data, 'short_term_debt'), fill_value=0.0
+    )
+
+
+def prepare_daily(data: pd.DataFrame) -> pd.DataFrame:
+    """Sort a daily panel by ticker and date with normalized dates.
+
+    Args:
+        data (pd.DataFrame): Daily data containing ``ticker`` and ``date``.
+
+    Returns:
+        pd.DataFrame: Sorted copy with a fresh index.
+    """
+    result = data.copy()
+    result['date'] = pd.to_datetime(result['date'], errors='raise')
+    return result.sort_values(['ticker', 'date']).reset_index(drop=True)
+
+
+def lag_by_months(
+    data: pd.DataFrame,
+    values: pd.Series,
+    months: int,
+) -> pd.Series:
+    """Look up values at a calendar-month lag without using future observations.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted data with a fresh index.
+        values (pd.Series): Values aligned to the rows of ``data``.
+        months (int): Non-negative number of calendar months by which
+            observations are lagged.
+
+    Returns:
+        pd.Series: Values from the latest trading date on or before each lagged
+            date, ``NaN`` where history does not reach back far enough.
+    """
+    if months < 0:
+        raise ValueError('months must be non-negative')
+    lagged = pd.Series(np.nan, index=data.index, dtype='float64')
+    offset = pd.DateOffset(months=months)
+    for _, group in data.groupby('ticker', sort=False):
+        dates = pd.DatetimeIndex(group['date'])
+        positions = dates.searchsorted(dates - offset, side='right') - 1
+        valid = positions >= 0
+        group_values = values.loc[group.index].to_numpy(dtype='float64')
+        out = np.full(len(group), np.nan, dtype='float64')
+        out[valid] = group_values[positions[valid]]
+        lagged.loc[group.index] = out
+    return lagged
+
+
+def prepare_prices(data: pd.DataFrame) -> pd.DataFrame:
+    """Normalize and sort the price columns used by momentum calculations.
+
+    Args:
+        data (pd.DataFrame): Daily data containing ticker, date, and adjusted price.
+
+    Returns:
+        pd.DataFrame: Ticker-date-sorted copy with normalized price fields.
+    """
+    require_columns(data, {'ticker', 'date', 'adjusted_close'})
+    result = data.copy()
+    result['date'] = pd.to_datetime(result['date'], errors='raise')
+    result['adjusted_close'] = pd.to_numeric(
+        result['adjusted_close'], errors='coerce'
+    )
+    return result.sort_values(['ticker', 'date']).reset_index(drop=True)
+
+
+def calculate_momentum(
+    data: pd.DataFrame,
+    numerator_months: int,
+    denominator_months: int,
+    factor: str,
+) -> pd.DataFrame:
+    """Calculate a calendar-month price-momentum signal.
+
+    Args:
+        data (pd.DataFrame): Daily price data containing ticker, date, and price.
+        numerator_months (int): Calendar months by which to lag the numerator.
+        denominator_months (int): Calendar months by which to lag the denominator.
+        factor (str): Name of the resulting factor column.
+
+    Returns:
+        pd.DataFrame: Data with finite, non-null values for the requested factor.
+    """
+    if numerator_months < 0 or denominator_months <= numerator_months:
+        raise ValueError(
+            'denominator_months must be greater than non-negative numerator_months'
+        )
+    result = prepare_prices(data)
+    prices = result['adjusted_close']
+    numerator = lag_by_months(result, prices, numerator_months)
+    denominator = lag_by_months(result, prices, denominator_months)
+    result[factor] = numerator / denominator - 1
+    return drop_invalid_factor(result, factor)
+
+
 __all__ = [
     'add_index_membership',
     'align_data',
+    'book_equity',
     'calculate_market_cap',
+    'calculate_momentum',
     'calculate_returns',
     'calculate_trailing_sum',
     'drop_invalid_factor',
+    'lag_by_months',
+    'lag_quarterly_values',
     'load_fundamental_data',
     'load_price_data',
-    'lag_quarterly_values',
+    'numeric_column',
+    'prepare_daily',
+    'prepare_prices',
     'require_columns',
+    'total_debt',
     'winsorize',
 ]

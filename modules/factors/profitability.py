@@ -4,9 +4,12 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    book_equity,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
+    numeric_column,
+    prepare_daily,
     require_columns,
 )
 
@@ -40,8 +43,8 @@ def dollar_volume_variation(data: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: Copy of the data with a non-null ``dolvol_var_126d`` factor column.
     """
     require_columns(data, {'ticker', 'date', 'close', 'volume'})
-    result = _prepare_daily(data)
-    dollar_volume = _numeric(result, 'close').abs() * _numeric(result, 'volume')
+    result = prepare_daily(data)
+    dollar_volume = numeric_column(result, 'close').abs() * numeric_column(result, 'volume')
     result['dolvol_var_126d'] = _rolling_variation(result, dollar_volume)
     return drop_invalid_factor(result, 'dolvol_var_126d')
 
@@ -103,12 +106,12 @@ def piotroski_f_score(data: pd.DataFrame) -> pd.DataFrame:
     sales = calculate_trailing_sum(result, 'revenue', quarters=4)
     equity_issuance = calculate_trailing_sum(result, 'stock_issuance', quarters=4)
 
-    assets = _positive(_numeric(result, 'total_assets'))
+    assets = _positive(numeric_column(result, 'total_assets'))
     assets_l4 = lag_quarterly_values(result, assets, quarters=4)
     assets_l8 = lag_quarterly_values(result, assets, quarters=8)
-    long_debt = _numeric(result, 'long_term_debt')
-    current_assets = _numeric(result, 'current_assets')
-    current_liabilities = _positive(_numeric(result, 'current_liabilities'))
+    long_debt = numeric_column(result, 'long_term_debt')
+    current_assets = numeric_column(result, 'current_assets')
+    current_liabilities = _positive(numeric_column(result, 'current_liabilities'))
     sales = _positive(sales)
 
     roa = net_income / assets_l4
@@ -209,7 +212,7 @@ def operating_cash_flow_to_assets(data: pd.DataFrame) -> pd.DataFrame:
     operating_cash_flow = calculate_trailing_sum(
         result, 'operating_cash_flow', quarters=4
     )
-    result['ocf_assts'] = operating_cash_flow / _numeric(result, 'total_assets')
+    result['ocf_assts'] = operating_cash_flow / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'ocf_assts')
 
 def operating_profit_to_book_equity(data: pd.DataFrame) -> pd.DataFrame:
@@ -276,7 +279,7 @@ def operating_profit_to_lagged_book_equity(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, _OPE_COLUMNS)
     result = data.copy()
-    lagged_equity = lag_quarterly_values(result, _book_equity(result), quarters=4)
+    lagged_equity = lag_quarterly_values(result, book_equity(result), quarters=4)
     result['ope_bel1'] = _trailing_operating_profit(result) / lagged_equity
     return drop_invalid_factor(result, 'ope_bel1')
 
@@ -314,8 +317,8 @@ def quarterly_return_on_equity(data: pd.DataFrame) -> pd.DataFrame:
         {'ticker', 'period_end', 'net_income', 'shareholders_equity', 'preferred_stock'},
     )
     result = data.copy()
-    net_income = _numeric(result, 'net_income')
-    lagged_equity = lag_quarterly_values(result, _book_equity(result), quarters=1)
+    net_income = numeric_column(result, 'net_income')
+    lagged_equity = lag_quarterly_values(result, book_equity(result), quarters=1)
     result['niq_be'] = net_income / lagged_equity
     return drop_invalid_factor(result, 'niq_be')
 
@@ -355,7 +358,7 @@ def return_on_equity(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     trailing_net_income = calculate_trailing_sum(result, 'net_income', quarters=4)
-    result['roe'] = trailing_net_income / _book_equity(result)
+    result['roe'] = trailing_net_income / book_equity(result)
     return drop_invalid_factor(result, 'roe')
 
 def return_net_operating_assets(data: pd.DataFrame) -> pd.DataFrame:
@@ -399,14 +402,14 @@ def return_net_operating_assets(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     ebit = calculate_trailing_sum(result, 'operating_income', quarters=4)
-    debt = _numeric(result, 'long_term_debt').add(
-        _numeric(result, 'short_term_debt'), fill_value=0.0
+    debt = numeric_column(result, 'long_term_debt').add(
+        numeric_column(result, 'short_term_debt'), fill_value=0.0
     )
-    net_debt = debt - _numeric(result, 'cash_and_equivalents').fillna(0.0)
+    net_debt = debt - numeric_column(result, 'cash_and_equivalents').fillna(0.0)
     book_enterprise_value = (
-        _numeric(result, 'shareholders_equity')
+        numeric_column(result, 'shareholders_equity')
         + net_debt
-        + _numeric(result, 'minority_interest').fillna(0.0)
+        + numeric_column(result, 'minority_interest').fillna(0.0)
     )
     result['ebit_bev'] = ebit / book_enterprise_value
     return drop_invalid_factor(result, 'ebit_bev')
@@ -439,23 +442,11 @@ def turnover_variation(data: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: Copy of the data with a non-null ``turnover_var_126d`` factor column.
     """
     require_columns(data, {'ticker', 'date', 'volume', 'shares_outstanding'})
-    result = _prepare_daily(data)
-    shares = _positive(_numeric(result, 'shares_outstanding'))
-    turnover = _numeric(result, 'volume') / shares
+    result = prepare_daily(data)
+    shares = _positive(numeric_column(result, 'shares_outstanding'))
+    turnover = numeric_column(result, 'volume') / shares
     result['turnover_var_126d'] = _rolling_variation(result, turnover)
     return drop_invalid_factor(result, 'turnover_var_126d')
-
-def _numeric(data: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a column to numeric values.
-
-    Args:
-        data (pd.DataFrame): Data containing ``column``.
-        column (str): Column to convert.
-
-    Returns:
-        pd.Series: Numeric column with unparseable entries set to ``NaN``.
-    """
-    return pd.to_numeric(data[column], errors='coerce')
 
 _OPE_COLUMNS = {
     'ticker',
@@ -492,7 +483,7 @@ def _trailing_operating_profit_to_equity(data: pd.DataFrame) -> pd.Series:
     Returns:
         pd.Series: Operating profit divided by book equity, aligned to ``data``.
     """
-    return _trailing_operating_profit(data) / _book_equity(data)
+    return _trailing_operating_profit(data) / book_equity(data)
 
 def _positive(values: pd.Series) -> pd.Series:
     """Set non-positive observations to missing.
@@ -504,33 +495,6 @@ def _positive(values: pd.Series) -> pd.Series:
         pd.Series: ``values`` with entries at or below zero replaced by ``NaN``.
     """
     return values.where(values.gt(0))
-
-def _book_equity(data: pd.DataFrame) -> pd.Series:
-    """Calculate book equity as shareholders' equity less preferred stock.
-
-    Args:
-        data (pd.DataFrame): Data containing ``shareholders_equity`` and
-            ``preferred_stock``.
-
-    Returns:
-        pd.Series: Book equity, treating missing preferred stock as zero.
-    """
-    return _numeric(data, 'shareholders_equity') - _numeric(
-        data, 'preferred_stock'
-    ).fillna(0.0)
-
-def _prepare_daily(data: pd.DataFrame) -> pd.DataFrame:
-    """Sort a daily panel by ticker and date with normalized dates.
-
-    Args:
-        data (pd.DataFrame): Daily data containing ``ticker`` and ``date``.
-
-    Returns:
-        pd.DataFrame: Sorted copy with a fresh index.
-    """
-    result = data.copy()
-    result['date'] = pd.to_datetime(result['date'], errors='raise')
-    return result.sort_values(['ticker', 'date']).reset_index(drop=True)
 
 def _rolling_variation(data: pd.DataFrame, values: pd.Series) -> pd.Series:
     """Calculate the trailing coefficient of variation within each ticker.

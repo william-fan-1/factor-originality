@@ -1,9 +1,14 @@
 """Implement momentum factors."""
 
-import numpy as np
 import pandas as pd
 
-from modules.factors.utils import drop_invalid_factor, require_columns
+from modules.factors.utils import (
+    calculate_momentum,
+    drop_invalid_factor,
+    lag_by_months,
+    prepare_prices,
+    require_columns,
+)
 
 
 def twelve_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
@@ -25,7 +30,7 @@ def twelve_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``mom_12_1`` values.
     """
-    return _calculate_momentum(data, 1, 12, 'mom_12_1')
+    return calculate_momentum(data, 1, 12, 'mom_12_1')
 
 
 def six_zero_momentum(data: pd.DataFrame) -> pd.DataFrame:
@@ -47,7 +52,7 @@ def six_zero_momentum(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``mom_6_0`` values.
     """
-    return _calculate_momentum(data, 0, 6, 'mom_6_0')
+    return calculate_momentum(data, 0, 6, 'mom_6_0')
 
 
 def short_term_reversal(data: pd.DataFrame) -> pd.DataFrame:
@@ -69,7 +74,7 @@ def short_term_reversal(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``st_rev`` values.
     """
-    return _calculate_momentum(data, 0, 1, 'st_rev')
+    return calculate_momentum(data, 0, 1, 'st_rev')
 
 
 def price_to_high_252d(data: pd.DataFrame) -> pd.DataFrame:
@@ -92,7 +97,7 @@ def price_to_high_252d(data: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: Input data with non-null ``prc_high_252`` values.
     """
     require_columns(data, {'ticker', 'date', 'adjusted_close'})
-    result = _prepare_prices(data)
+    result = prepare_prices(data)
     trailing_high = (
         result.groupby('ticker', sort=False)['adjusted_close']
         .rolling(window=252, min_periods=252)
@@ -122,7 +127,7 @@ def three_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``mom_3_1`` values.
     """
-    return _calculate_momentum(data, 1, 3, 'mom_3_1')
+    return calculate_momentum(data, 1, 3, 'mom_3_1')
 
 
 def six_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
@@ -144,7 +149,7 @@ def six_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``mom_6_1`` values.
     """
-    return _calculate_momentum(data, 1, 6, 'mom_6_1')
+    return calculate_momentum(data, 1, 6, 'mom_6_1')
 
 
 def size_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
@@ -187,7 +192,7 @@ def nine_one_momentum(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Input data with non-null ``mom_9_1`` values.
     """
-    return _calculate_momentum(data, 1, 9, 'mom_9_1')
+    return calculate_momentum(data, 1, 9, 'mom_9_1')
 
 
 def eleven_one_seasonality_nonannual(data: pd.DataFrame) -> pd.DataFrame:
@@ -210,8 +215,8 @@ def eleven_one_seasonality_nonannual(data: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: Input data with non-null ``seas_11_1na`` values.
     """
     require_columns(data, {'ticker', 'date', 'adjusted_close'})
-    result = _prepare_prices(data)
-    lagged_prices = [_lagged_prices(result, month) for month in range(1, 13)]
+    result = prepare_prices(data)
+    lagged_prices = [lag_by_months(result, result['adjusted_close'], month) for month in range(1, 13)]
     monthly_returns = [
         lagged_prices[index] / lagged_prices[index + 1] - 1
         for index in range(11)
@@ -220,78 +225,6 @@ def eleven_one_seasonality_nonannual(data: pd.DataFrame) -> pd.DataFrame:
         axis=1, skipna=False
     )
     return drop_invalid_factor(result, 'seas_11_1na')
-
-
-def _calculate_momentum(
-    data: pd.DataFrame,
-    numerator_months: int,
-    denominator_months: int,
-    factor: str,
-) -> pd.DataFrame:
-    """Calculate a calendar-month price-momentum signal.
-
-    Args:
-        data (pd.DataFrame): Daily price data containing ticker, date, and price.
-        numerator_months (int): Calendar months by which to lag the numerator.
-        denominator_months (int): Calendar months by which to lag the denominator.
-        factor (str): Name of the resulting factor column.
-
-    Returns:
-        pd.DataFrame: Data with finite, non-null values for the requested factor.
-    """
-    if numerator_months < 0 or denominator_months <= numerator_months:
-        raise ValueError(
-            'denominator_months must be greater than non-negative numerator_months'
-        )
-    result = _prepare_prices(data)
-    numerator = _lagged_prices(result, numerator_months)
-    denominator = _lagged_prices(result, denominator_months)
-    result[factor] = numerator / denominator - 1
-    return drop_invalid_factor(result, factor)
-
-
-def _prepare_prices(data: pd.DataFrame) -> pd.DataFrame:
-    """Normalize and sort the price columns used by momentum calculations.
-
-    Args:
-        data (pd.DataFrame): Daily data containing ticker, date, and adjusted price.
-
-    Returns:
-        pd.DataFrame: Ticker-date-sorted copy with normalized price fields.
-    """
-    require_columns(data, {'ticker', 'date', 'adjusted_close'})
-    result = data.copy()
-    result['date'] = pd.to_datetime(result['date'], errors='raise')
-    result['adjusted_close'] = pd.to_numeric(
-        result['adjusted_close'], errors='coerce'
-    )
-    return result.sort_values(['ticker', 'date']).reset_index(drop=True)
-
-
-def _lagged_prices(data: pd.DataFrame, months: int) -> pd.Series:
-    """Find prices at calendar-month lags without using future observations.
-
-    Args:
-        data (pd.DataFrame): Ticker-sorted data containing dates and adjusted prices.
-        months (int): Number of calendar months by which observations are lagged.
-
-    Returns:
-        pd.Series: Prices from the latest trading date on or before each lagged date.
-    """
-    if months < 0:
-        raise ValueError('months must be non-negative')
-    lagged = pd.Series(np.nan, index=data.index, dtype='float64')
-    offset = pd.DateOffset(months=months)
-    for _, group in data.groupby('ticker', sort=False):
-        dates = pd.DatetimeIndex(group['date'])
-        target_dates = dates - offset
-        positions = dates.searchsorted(target_dates, side='right') - 1
-        valid = positions >= 0
-        values = np.full(len(group), np.nan, dtype='float64')
-        prices = group['adjusted_close'].to_numpy(dtype='float64')
-        values[valid] = prices[positions[valid]]
-        lagged.loc[group.index] = values
-    return lagged
 
 
 __all__ = [

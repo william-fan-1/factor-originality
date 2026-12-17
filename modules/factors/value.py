@@ -8,7 +8,9 @@ import pandas as pd
 from modules.factors.utils import (
     calculate_trailing_sum,
     drop_invalid_factor,
+    lag_by_months,
     lag_quarterly_values,
+    numeric_column,
     require_columns,
 )
 
@@ -100,7 +102,7 @@ def book_to_mev(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    book_equity = _numeric(result, 'total_assets') - _numeric(result, 'total_liabilities')
+    book_equity = numeric_column(result, 'total_assets') - numeric_column(result, 'total_liabilities')
     result['be_mev'] = book_equity / _market_enterprise_value(result)
     return drop_invalid_factor(result, 'be_mev')
 
@@ -135,10 +137,10 @@ def net_stock_issues(data: pd.DataFrame) -> pd.DataFrame:
     result['date'] = pd.to_datetime(result['date'], errors='raise')
     result = result.sort_values(['ticker', 'date']).reset_index(drop=True)
     adjusted_shares = (
-        _numeric(result, 'shares_outstanding')
-        * _numeric(result, 'share_adjustment_factor')
+        numeric_column(result, 'shares_outstanding')
+        * numeric_column(result, 'share_adjustment_factor')
     )
-    prior_shares = _lag_by_months(result, adjusted_shares, months=12)
+    prior_shares = lag_by_months(result, adjusted_shares, months=12)
     result['nsi_12m'] = adjusted_shares / prior_shares - 1
     return drop_invalid_factor(result, 'nsi_12m')
 
@@ -192,10 +194,10 @@ def dividend_yield(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'period_end', 'dividends', 'market_cap'})
     result = data.copy()
-    result['_dividends'] = _numeric(result, 'dividends').abs()
+    result['_dividends'] = numeric_column(result, 'dividends').abs()
     trailing_dividends = calculate_trailing_sum(result, '_dividends', quarters=4)
     result = result.drop(columns='_dividends')
-    result['div12m_me'] = trailing_dividends / _numeric(result, 'market_cap')
+    result['div12m_me'] = trailing_dividends / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'div12m_me')
 
 def ebitda_to_mev(data: pd.DataFrame) -> pd.DataFrame:
@@ -234,8 +236,8 @@ def ebitda_to_mev(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     result['_ebitda'] = (
-        _numeric(result, 'operating_income')
-        + _numeric(result, 'depreciation_amortization')
+        numeric_column(result, 'operating_income')
+        + numeric_column(result, 'depreciation_amortization')
     )
     trailing_ebitda = calculate_trailing_sum(result, '_ebitda', quarters=4)
     result = result.drop(columns='_ebitda')
@@ -286,8 +288,8 @@ def net_equity_issuance(
                 'retained_earnings', 'total_assets',
             },
         )
-        equity = _numeric(result, 'shareholders_equity')
-        retained = _numeric(result, 'retained_earnings')
+        equity = numeric_column(result, 'shareholders_equity')
+        retained = numeric_column(result, 'retained_earnings')
         net_issuance = (
             (equity - lag_quarterly_values(result, equity, quarters=4))
             - (retained - lag_quarterly_values(result, retained, quarters=4))
@@ -298,12 +300,12 @@ def net_equity_issuance(
             {'ticker', 'period_end', 'stock_issuance', 'stock_repurchases', 'total_assets'},
         )
         result['_net_issuance'] = (
-            _numeric(result, 'stock_issuance')
-            - _numeric(result, 'stock_repurchases').abs()
+            numeric_column(result, 'stock_issuance')
+            - numeric_column(result, 'stock_repurchases').abs()
         )
         net_issuance = calculate_trailing_sum(result, '_net_issuance', quarters=4)
         result = result.drop(columns='_net_issuance')
-    result['nei_assts'] = net_issuance / _numeric(result, 'total_assets')
+    result['nei_assts'] = net_issuance / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'nei_assts')
 
 def equity_net_payout(data: pd.DataFrame) -> pd.DataFrame:
@@ -341,10 +343,10 @@ def equity_net_payout(data: pd.DataFrame) -> pd.DataFrame:
     result = data.copy()
     result['date'] = pd.to_datetime(result['date'], errors='raise')
     result = result.sort_values(['ticker', 'date']).reset_index(drop=True)
-    adjusted_close = _numeric(result, 'adjusted_close')
-    market_cap = _numeric(result, 'market_cap')
-    prior_close = _lag_by_months(result, adjusted_close, months=12)
-    prior_cap = _lag_by_months(result, market_cap, months=12)
+    adjusted_close = numeric_column(result, 'adjusted_close')
+    market_cap = numeric_column(result, 'market_cap')
+    prior_close = lag_by_months(result, adjusted_close, months=12)
+    prior_cap = lag_by_months(result, market_cap, months=12)
     result['ne_payout'] = (
         np.log(adjusted_close / prior_close) - np.log(market_cap / prior_cap)
     )
@@ -380,13 +382,13 @@ def net_payout_yield(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     result['_net_payout'] = (
-        _numeric(result, 'dividends').abs()
-        + _numeric(result, 'stock_repurchases').abs()
-        - _numeric(result, 'stock_issuance')
+        numeric_column(result, 'dividends').abs()
+        + numeric_column(result, 'stock_repurchases').abs()
+        - numeric_column(result, 'stock_issuance')
     )
     trailing_payout = calculate_trailing_sum(result, '_net_payout', quarters=4)
     result = result.drop(columns='_net_payout')
-    result['npayout_yld'] = trailing_payout / _numeric(result, 'market_cap')
+    result['npayout_yld'] = trailing_payout / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'npayout_yld')
 
 def fcf_to_price(data: pd.DataFrame) -> pd.DataFrame:
@@ -420,12 +422,12 @@ def fcf_to_price(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     result['_fcf'] = (
-        _numeric(result, 'operating_cash_flow')
-        - _numeric(result, 'capital_expenditures').abs()
+        numeric_column(result, 'operating_cash_flow')
+        - numeric_column(result, 'capital_expenditures').abs()
     )
     trailing_fcf = calculate_trailing_sum(result, '_fcf', quarters=4)
     result = result.drop(columns='_fcf')
-    result['fcf_me'] = trailing_fcf / _numeric(result, 'market_cap')
+    result['fcf_me'] = trailing_fcf / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'fcf_me')
 
 def net_total_issuance(data: pd.DataFrame) -> pd.DataFrame:
@@ -460,14 +462,14 @@ def net_total_issuance(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     result['_net_issuance'] = (
-        _numeric(result, 'stock_issuance')
-        - _numeric(result, 'stock_repurchases').abs()
-        + _numeric(result, 'debt_issuance')
-        - _numeric(result, 'debt_repayment').abs()
+        numeric_column(result, 'stock_issuance')
+        - numeric_column(result, 'stock_repurchases').abs()
+        + numeric_column(result, 'debt_issuance')
+        - numeric_column(result, 'debt_repayment').abs()
     )
     trailing_issuance = calculate_trailing_sum(result, '_net_issuance', quarters=4)
     result = result.drop(columns='_net_issuance')
-    result['nti_assts'] = trailing_issuance / _numeric(result, 'total_assets')
+    result['nti_assts'] = trailing_issuance / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'nti_assts')
 
 def earnings_to_price(data: pd.DataFrame) -> pd.DataFrame:
@@ -522,7 +524,7 @@ def op_cash_flow_to_market(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     trailing_ocf = calculate_trailing_sum(result, 'operating_cash_flow', quarters=4)
-    result['ocf_me'] = trailing_ocf / _numeric(result, 'market_cap')
+    result['ocf_me'] = trailing_ocf / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'ocf_me')
 
 def sales_to_market(data: pd.DataFrame) -> pd.DataFrame:
@@ -548,20 +550,8 @@ def sales_to_market(data: pd.DataFrame) -> pd.DataFrame:
     require_columns(data, {'ticker', 'period_end', 'revenue', 'market_cap'})
     result = data.copy()
     trailing_sales = calculate_trailing_sum(result, 'revenue', quarters=4)
-    result['sale_me'] = trailing_sales / _numeric(result, 'market_cap')
+    result['sale_me'] = trailing_sales / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'sale_me')
-
-def _numeric(data: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a column to numeric values.
-
-    Args:
-        data (pd.DataFrame): Data containing ``column``.
-        column (str): Column to convert.
-
-    Returns:
-        pd.Series: Numeric column with unparseable entries set to ``NaN``.
-    """
-    return pd.to_numeric(data[column], errors='coerce')
 
 def _market_enterprise_value(data: pd.DataFrame) -> pd.Series:
     """Calculate market enterprise value.
@@ -579,41 +569,13 @@ def _market_enterprise_value(data: pd.DataFrame) -> pd.Series:
             count as zero.
     """
     claims = (
-        _numeric(data, 'long_term_debt')
-        + _numeric(data, 'short_term_debt')
-        + _numeric(data, 'preferred_stock').fillna(0.0)
-        + _numeric(data, 'minority_interest').fillna(0.0)
-        - _numeric(data, 'cash_and_equivalents')
+        numeric_column(data, 'long_term_debt')
+        + numeric_column(data, 'short_term_debt')
+        + numeric_column(data, 'preferred_stock').fillna(0.0)
+        + numeric_column(data, 'minority_interest').fillna(0.0)
+        - numeric_column(data, 'cash_and_equivalents')
     )
-    return _numeric(data, 'market_cap') + claims
-
-def _lag_by_months(
-    data: pd.DataFrame,
-    values: pd.Series,
-    months: int,
-) -> pd.Series:
-    """Look up values at a calendar-month lag without using future observations.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted data with a fresh index.
-        values (pd.Series): Values aligned to the rows of ``data``.
-        months (int): Calendar months by which observations are lagged.
-
-    Returns:
-        pd.Series: Values from the latest trading date on or before each lagged
-            date, ``NaN`` where history does not reach back far enough.
-    """
-    lagged = pd.Series(np.nan, index=data.index, dtype='float64')
-    offset = pd.DateOffset(months=months)
-    for _, group in data.groupby('ticker', sort=False):
-        dates = pd.DatetimeIndex(group['date'])
-        positions = dates.searchsorted(dates - offset, side='right') - 1
-        valid = positions >= 0
-        group_values = values.loc[group.index].to_numpy(dtype='float64')
-        out = np.full(len(group), np.nan, dtype='float64')
-        out[valid] = group_values[positions[valid]]
-        lagged.loc[group.index] = out
-    return lagged
+    return numeric_column(data, 'market_cap') + claims
 
 __all__ = [
     'assets_to_market',

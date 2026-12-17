@@ -2,11 +2,12 @@
 
 import pandas as pd
 
-from modules.factors.momentum import _calculate_momentum
 from modules.factors.utils import (
+    calculate_momentum,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
+    numeric_column,
     require_columns,
 )
 
@@ -428,7 +429,7 @@ def sales_growth_3y(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'period_end', 'revenue'})
     result = data.copy()
-    result['_revenue'] = _numeric(result, 'revenue')
+    result['_revenue'] = numeric_column(result, 'revenue')
     revenue = calculate_trailing_sum(result, '_revenue', quarters=4)
     prior_revenue = lag_quarterly_values(result, revenue, quarters=12)
     result['sale_gr3'] = revenue / prior_revenue.where(prior_revenue > 0) - 1
@@ -469,7 +470,7 @@ def noncurrent_operating_assets_change(data: pd.DataFrame) -> pd.DataFrame:
     result = data.copy()
     ncoa = _noncurrent_operating_assets(result)
     change = ncoa - lag_quarterly_values(result, ncoa, quarters=4)
-    result['ncoa_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['ncoa_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'ncoa_gr1_a')
 
 
@@ -513,13 +514,13 @@ def net_noncurrent_operating_assets_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     noncurrent_liabilities = (
-        _numeric(result, 'total_liabilities')
-        - _numeric(result, 'current_liabilities')
-        - _numeric(result, 'long_term_debt')
+        numeric_column(result, 'total_liabilities')
+        - numeric_column(result, 'current_liabilities')
+        - numeric_column(result, 'long_term_debt')
     )
     nncoa = _noncurrent_operating_assets(result) - noncurrent_liabilities
     change = nncoa - lag_quarterly_values(result, nncoa, quarters=4)
-    result['nncoa_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['nncoa_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'nncoa_gr1_a')
 
 
@@ -544,7 +545,7 @@ def long_term_reversal(data: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Copy of the data with a non-null ``ret_60_12`` factor column.
     """
-    return _calculate_momentum(data, 12, 60, 'ret_60_12')
+    return calculate_momentum(data, 12, 60, 'ret_60_12')
 
 
 def inventory_growth(data: pd.DataFrame) -> pd.DataFrame:
@@ -571,7 +572,7 @@ def inventory_growth(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'period_end', 'inventories'})
     result = data.copy()
-    inventories = _numeric(result, 'inventories')
+    inventories = numeric_column(result, 'inventories')
     prior = lag_quarterly_values(result, inventories, quarters=4)
     result['inv_gr1'] = inventories / prior.where(prior > 0) - 1
     return drop_invalid_factor(result, 'inv_gr1')
@@ -602,9 +603,9 @@ def inventory_change(data: pd.DataFrame) -> pd.DataFrame:
         data, {'ticker', 'period_end', 'inventories', 'total_assets'}
     )
     result = data.copy()
-    inventories = _numeric(result, 'inventories')
+    inventories = numeric_column(result, 'inventories')
     change = inventories - lag_quarterly_values(result, inventories, quarters=4)
-    result['inv_gr1_a'] = change / _numeric(result, 'total_assets')
+    result['inv_gr1_a'] = change / numeric_column(result, 'total_assets')
     return drop_invalid_factor(result, 'inv_gr1_a')
 
 
@@ -640,12 +641,12 @@ def ppe_inventory_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     ppeinv = (
-        _numeric(result, 'gross_property_plant_equipment')
-        + _numeric(result, 'inventories')
+        numeric_column(result, 'gross_property_plant_equipment')
+        + numeric_column(result, 'inventories')
     )
     prior_ppeinv = lag_quarterly_values(result, ppeinv, quarters=4)
     prior_assets = lag_quarterly_values(
-        result, _numeric(result, 'total_assets'), quarters=4
+        result, numeric_column(result, 'total_assets'), quarters=4
     )
     result['ppeinv_gr1_a'] = (ppeinv - prior_ppeinv) / prior_assets.where(
         prior_assets > 0
@@ -686,10 +687,10 @@ def liquidity_of_book_assets(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    cash = _numeric(result, 'cash_and_equivalents')
-    current_assets = _numeric(result, 'current_assets')
-    assets = _numeric(result, 'total_assets')
-    intangibles = _numeric(result, 'intangible_assets').fillna(0.0)
+    cash = numeric_column(result, 'cash_and_equivalents')
+    current_assets = numeric_column(result, 'current_assets')
+    assets = numeric_column(result, 'total_assets')
+    intangibles = numeric_column(result, 'intangible_assets').fillna(0.0)
     liquidity = (
         cash
         + 0.75 * (current_assets - cash)
@@ -715,7 +716,7 @@ def _capex_growth(
     """
     require_columns(data, {'ticker', 'period_end', 'capital_expenditures'})
     result = data.copy()
-    result['_capex_magnitude'] = _numeric(result, 'capital_expenditures').abs()
+    result['_capex_magnitude'] = numeric_column(result, 'capital_expenditures').abs()
     trailing_capex = calculate_trailing_sum(
         result, '_capex_magnitude', quarters=4
     )
@@ -738,23 +739,10 @@ def _noncurrent_operating_assets(data: pd.DataFrame) -> pd.Series:
         pd.Series: Noncurrent operating assets.
     """
     return (
-        _numeric(data, 'total_assets')
-        - _numeric(data, 'current_assets')
-        - _numeric(data, 'investment_and_advances').fillna(0.0)
+        numeric_column(data, 'total_assets')
+        - numeric_column(data, 'current_assets')
+        - numeric_column(data, 'investment_and_advances').fillna(0.0)
     )
-
-
-def _numeric(data: pd.DataFrame, column: str) -> pd.Series:
-    """Coerce a column to numeric values.
-
-    Args:
-        data (pd.DataFrame): Data containing ``column``.
-        column (str): Column to convert.
-
-    Returns:
-        pd.Series: Numeric column with unparseable entries set to ``NaN``.
-    """
-    return pd.to_numeric(data[column], errors='coerce')
 
 
 __all__ = [
