@@ -366,6 +366,56 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'func': net_operating_assets_to_assets,
         'direction': 'low',
     },
+    'capex_growth_2y': {
+        'column': 'capex_gr2',
+        'func': capex_growth_2y,
+        'direction': 'low',
+    },
+    'capex_growth_3y': {
+        'column': 'capex_gr3',
+        'func': capex_growth_3y,
+        'direction': 'low',
+    },
+    'noncurrent_operating_assets_change': {
+        'column': 'ncoa_gr1_a',
+        'func': noncurrent_operating_assets_change,
+        'direction': 'low',
+    },
+    'net_noncurrent_operating_assets_change': {
+        'column': 'nncoa_gr1_a',
+        'func': net_noncurrent_operating_assets_change,
+        'direction': 'low',
+    },
+    'long_term_reversal': {
+        'column': 'ret_60_12',
+        'func': long_term_reversal,
+        'direction': 'low',
+    },
+    'sales_growth_3y': {
+        'column': 'sale_gr3',
+        'func': sales_growth_3y,
+        'direction': 'low',
+    },
+    'liquidity_of_book_assets': {
+        'column': 'aliq_assts',
+        'func': liquidity_of_book_assets,
+        'direction': 'low',
+    },
+    'inventory_growth': {
+        'column': 'inv_gr1',
+        'func': inventory_growth,
+        'direction': 'low',
+    },
+    'inventory_change': {
+        'column': 'inv_gr1_a',
+        'func': inventory_change,
+        'direction': 'low',
+    },
+    'ppe_inventory_change': {
+        'column': 'ppeinv_gr1_a',
+        'func': ppe_inventory_change,
+        'direction': 'low',
+    },
 }
 
 
