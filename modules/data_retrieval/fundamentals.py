@@ -43,6 +43,7 @@ _QUARTERLY_ITEMS = {
     'loq': 'other_liabilities',
     'invtq': 'inventories',
     'ppegtq': 'gross_property_plant_equipment',
+    'rectq': 'receivables',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -55,6 +56,7 @@ _YTD_ITEMS = {
     'dvy': 'dividends',
     'dltisy': 'debt_issuance',
     'dltry': 'debt_repayment',
+    'xrdy': 'research_and_development',
 }
 
 METRICS = [
@@ -64,9 +66,10 @@ METRICS = [
     'current_assets', 'current_liabilities', 'property_plant_equipment', 'long_term_debt',
     'short_term_debt', 'retained_earnings', 'preferred_stock', 'minority_interest',
     'short_term_investments', 'investment_and_advances', 'intangible_assets', 'other_assets', 'other_liabilities',
-    'inventories', 'gross_property_plant_equipment',
+    'inventories', 'gross_property_plant_equipment', 'receivables',
     'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
+    'research_and_development',
 ]
 
 
@@ -92,7 +95,10 @@ def load_fundamentals(
     values and are left null where Compustat reports nothing. The same holds for
     ``intangible_assets`` (``intanq``), ``other_assets`` (``aoq``),
     ``other_liabilities`` (``loq``), ``inventories`` (``invtq``) and
-    ``gross_property_plant_equipment`` (``ppegtq``).
+    ``gross_property_plant_equipment`` (``ppegtq``) and ``receivables``
+    (``rectq``). ``research_and_development`` is Compustat ``xrdy`` (year-to-date,
+    differenced to discrete quarters, since ``xrdq`` is often blank in Q4); it is
+    null where the firm reports no R&D.
 
     Point-in-time handling:
         ``filing_date`` is the earnings report date (``rdq``) plus one day, since
