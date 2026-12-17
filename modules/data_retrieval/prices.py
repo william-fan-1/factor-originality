@@ -30,7 +30,8 @@ def retrieve_prices(
     Returns:
         pd.DataFrame: Daily observations with permno, date, close,
             adjusted_close (total-return index), split_adjusted_close, volume,
-            ret, shares_outstanding, and CRSP's cumulative price
+            ret, shares_outstanding, daily ``high`` and ``low`` (CRSP ``askhi`` and
+            ``bidlo``, unadjusted for splits), and CRSP's cumulative price
             (``cfacpr``) and share (``cfacshr``) adjustment factors as
             ``price_adjustment_factor`` and ``share_adjustment_factor``.
             ``shares_outstanding * share_adjustment_factor`` is split-comparable
@@ -49,6 +50,8 @@ def retrieve_prices(
         SELECT d.permno, d.date,
                ABS(d.prc)            AS close,
                ABS(d.prc) / d.cfacpr AS split_adjusted_close,
+               d.askhi               AS high,
+               d.bidlo               AS low,
                d.vol                 AS volume,
                d.ret,
                d.shrout * 1000       AS shares_outstanding,
@@ -69,13 +72,13 @@ def retrieve_prices(
     )
     prices['permno'] = prices['permno'].astype('int64')
     numeric = [
-        'close', 'split_adjusted_close', 'volume', 'ret', 'shares_outstanding',
+        'close', 'split_adjusted_close', 'high', 'low', 'volume', 'ret', 'shares_outstanding',
         'price_adjustment_factor', 'share_adjustment_factor',
     ]
     prices[numeric] = prices[numeric].astype('float64')
     return prices.assign(adjusted_close=_total_return_index(prices))[
         ['permno', 'date', 'close', 'adjusted_close', 'split_adjusted_close',
-         'volume', 'ret', 'shares_outstanding',
+         'high', 'low', 'volume', 'ret', 'shares_outstanding',
          'price_adjustment_factor', 'share_adjustment_factor']
     ]
 
