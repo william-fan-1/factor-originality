@@ -46,6 +46,9 @@ _QUARTERLY_ITEMS = {
     'rectq': 'receivables',
     'xsgaq': 'selling_general_admin',
     'txtq': 'income_taxes',
+    'piq': 'pretax_income',
+    'spiq': 'special_items',
+    'nopiq': 'nonoperating_income',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -59,6 +62,7 @@ _YTD_ITEMS = {
     'dltisy': 'debt_issuance',
     'dltry': 'debt_repayment',
     'xrdy': 'research_and_development',
+    'dlcchy': 'short_term_debt_change',
 }
 
 METRICS = [
@@ -73,6 +77,8 @@ METRICS = [
     'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
     'research_and_development',
+    'pretax_income', 'special_items', 'nonoperating_income',
+    'short_term_debt_change',
 ]
 
 
@@ -103,7 +109,13 @@ def load_fundamentals(
     (``txtq``) are discrete quarterly income-statement amounts, null where
     Compustat reports nothing. ``research_and_development`` is Compustat ``xrdy`` (year-to-date,
     differenced to discrete quarters, since ``xrdq`` is often blank in Q4); it is
-    null where the firm reports no R&D.
+    null where the firm reports no R&D. ``pretax_income`` (``piq``),
+    ``special_items`` (``spiq``) and ``nonoperating_income`` (``nopiq``) are
+    discrete quarterly income-statement amounts, null where Compustat reports
+    nothing. ``short_term_debt_change`` (``dlcchy``) is a year-to-date
+    cash-flow item differenced to discrete quarters; unlike issuance and
+    repayment it keeps its sign (positive is a net increase in debt).
+    Compustat's quarterly file has no long-term debt change item (``ltdch`` is annual only).
 
     Point-in-time handling:
         ``filing_date`` is the earnings report date (``rdq``) plus one day, since
