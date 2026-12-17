@@ -368,6 +368,69 @@ def lag_quarterly_values(
     )
     return pd.Series(lagged.reindex(original_keys).to_numpy(), index=data.index)
 
+def calculate_quarterly_rolling_stats(
+    data: pd.DataFrame,
+    values: pd.Series,
+    quarters: int,
+    lag: int = 0,
+) -> pd.DataFrame:
+    """Calculate rolling mean and standard deviation over unique fiscal quarters.
+
+    Args:
+        data (pd.DataFrame): Point-in-time panel containing ``ticker`` and
+            ``period_end`` columns.
+        values (pd.Series): Quarterly values aligned to the rows of ``data``.
+        quarters (int): Number of consecutive reported quarters in the window.
+        lag (int): Number of quarters by which to shift the window back, so
+            ``lag=1`` summarizes the ``quarters`` quarters before the current one.
+
+    Returns:
+        pd.DataFrame: ``mean`` and ``std`` columns (sample standard deviation,
+            ``n - 1`` divisor) aligned to the original index, ``NaN`` until the
+            full window of non-missing quarterly values is available.
+    """
+    require_columns(data, {'ticker', 'period_end'})
+    if quarters < 2:
+        raise ValueError('quarters must be at least 2')
+    if lag < 0:
+        raise ValueError('lag must be non-negative')
+    if not values.index.equals(data.index):
+        raise ValueError('values must have the same index as data')
+
+    observations = data[['ticker', 'period_end']].copy()
+    observations['period_end'] = pd.to_datetime(
+        observations['period_end'], errors='coerce'
+    )
+    observations['_value'] = pd.to_numeric(values, errors='coerce')
+    observations = (
+        observations
+        .dropna(subset=['ticker', 'period_end'])
+        .sort_values(['ticker', 'period_end'])
+        .drop_duplicates(['ticker', 'period_end'], keep='last')
+    )
+    grouped = observations.groupby('ticker', sort=False)['_value']
+    rolling = grouped.rolling(window=quarters, min_periods=quarters)
+    stats = pd.DataFrame({
+        'mean': rolling.mean().reset_index(level=0, drop=True),
+        'std': rolling.std().reset_index(level=0, drop=True),
+    })
+    stats['ticker'] = observations['ticker']
+    if lag:
+        stats[['mean', 'std']] = stats.groupby('ticker', sort=False)[
+            ['mean', 'std']
+        ].shift(lag)
+    stats['period_end'] = observations['period_end']
+    stats = stats.set_index(['ticker', 'period_end'])[['mean', 'std']]
+    original_period_end = pd.to_datetime(data['period_end'], errors='coerce')
+    original_keys = pd.MultiIndex.from_arrays(
+        [data['ticker'], original_period_end], names=['ticker', 'period_end']
+    )
+    return pd.DataFrame(
+        stats.reindex(original_keys).to_numpy(),
+        index=data.index,
+        columns=['mean', 'std'],
+    )
+
 def _process_data(data: pd.DataFrame) -> pd.DataFrame:
     """Process prices.
 
@@ -587,6 +650,7 @@ __all__ = [
     'book_equity',
     'calculate_market_cap',
     'calculate_momentum',
+    'calculate_quarterly_rolling_stats',
     'calculate_returns',
     'calculate_trailing_sum',
     'drop_invalid_factor',
