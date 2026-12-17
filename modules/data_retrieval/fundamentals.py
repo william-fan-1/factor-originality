@@ -38,6 +38,11 @@ _QUARTERLY_ITEMS = {
     'mibtq': 'minority_interest',
     'ivstq': 'short_term_investments',
     'ivaoq': 'investment_and_advances',
+    'intanq': 'intangible_assets',
+    'aoq': 'other_assets',
+    'loq': 'other_liabilities',
+    'invtq': 'inventories',
+    'ppegtq': 'gross_property_plant_equipment',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -58,7 +63,9 @@ METRICS = [
     'total_assets', 'total_liabilities', 'shareholders_equity', 'cash_and_equivalents',
     'current_assets', 'current_liabilities', 'property_plant_equipment', 'long_term_debt',
     'short_term_debt', 'retained_earnings', 'preferred_stock', 'minority_interest',
-    'short_term_investments', 'investment_and_advances', 'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
+    'short_term_investments', 'investment_and_advances', 'intangible_assets', 'other_assets', 'other_liabilities',
+    'inventories', 'gross_property_plant_equipment',
+    'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
 ]
 
@@ -82,7 +89,10 @@ def load_fundamentals(
     ``debt_repayment``) are discrete quarterly amounts, as positive magnitudes.
     ``preferred_stock``, ``minority_interest``, ``short_term_investments``
     (``ivstq``) and ``investment_and_advances`` (``ivaoq``) are balance-sheet
-    values and are left null where Compustat reports nothing.
+    values and are left null where Compustat reports nothing. The same holds for
+    ``intangible_assets`` (``intanq``), ``other_assets`` (``aoq``),
+    ``other_liabilities`` (``loq``), ``inventories`` (``invtq``) and
+    ``gross_property_plant_equipment`` (``ppegtq``).
 
     Point-in-time handling:
         ``filing_date`` is the earnings report date (``rdq``) plus one day, since
