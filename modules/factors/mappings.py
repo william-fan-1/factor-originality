@@ -9,7 +9,9 @@ from modules.factors.accruals import *
 from modules.factors.debt_issuance import *
 from modules.factors.investment import *
 from modules.factors.low_leverage import *
+from modules.factors.low_risk import *
 from modules.factors.momentum import *
+from modules.factors.profit_growth import *
 from modules.factors.profitability import *
 from modules.factors.quality import *
 from modules.factors.value import *
@@ -460,6 +462,131 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
     'tangibility': {
         'column': 'tangibility',
         'func': tangibility,
+        'direction': 'high',
+    },
+    'market_beta_60m': {
+        'column': 'beta_60m',
+        'func': market_beta_60m,
+        'direction': 'low',
+    },
+    'betting_against_beta': {
+        'column': 'betabab_1260d',
+        'func': betting_against_beta,
+        'direction': 'low',
+    },
+    'downside_beta': {
+        'column': 'betadown_252d',
+        'func': downside_beta,
+        'direction': 'low',
+    },
+    'idiosyncratic_volatility_capm_21d': {
+        'column': 'ivol_capm_21d',
+        'func': idiosyncratic_volatility_capm_21d,
+        'direction': 'low',
+    },
+    'idiosyncratic_volatility_capm_252d': {
+        'column': 'ivol_capm_252d',
+        'func': idiosyncratic_volatility_capm_252d,
+        'direction': 'low',
+    },
+    'idiosyncratic_volatility_ff3_21d': {
+        'column': 'ivol_ff3_21d',
+        'func': idiosyncratic_volatility_ff3_21d,
+        'direction': 'low',
+    },
+    'operating_cash_flow_volatility': {
+        'column': 'ocfq_saleq_std',
+        'func': operating_cash_flow_volatility,
+        'direction': 'low',
+    },
+    'maximum_daily_return': {
+        'column': 'rmax1_21d',
+        'func': maximum_daily_return,
+        'direction': 'low',
+    },
+    'highest_five_day_return': {
+        'column': 'rmax5_21d',
+        'func': highest_five_day_return,
+        'direction': 'low',
+    },
+    'return_volatility': {
+        'column': 'rvol_21d',
+        'func': return_volatility,
+        'direction': 'low',
+    },
+    'share_turnover': {
+        'column': 'turnover_126d',
+        'func': share_turnover,
+        'direction': 'low',
+    },
+    'zero_trades_1m': {
+        'column': 'zero_trades_21d',
+        'func': zero_trades_1m,
+        'direction': 'high',
+    },
+    'zero_trades_6m': {
+        'column': 'zero_trades_126d',
+        'func': zero_trades_6m,
+        'direction': 'high',
+    },
+    'zero_trades_12m': {
+        'column': 'zero_trades_252d',
+        'func': zero_trades_12m,
+        'direction': 'high',
+    },
+    'sales_less_inventory_change': {
+        'column': 'dsale_dinv',
+        'func': sales_less_inventory_change,
+        'direction': 'high',
+    },
+    'sales_less_receivables_change': {
+        'column': 'dsale_drec',
+        'func': sales_less_receivables_change,
+        'direction': 'low',
+    },
+    'sales_less_sga_change': {
+        'column': 'dsale_dsga',
+        'func': sales_less_sga_change,
+        'direction': 'high',
+    },
+    'quarterly_return_on_assets_change': {
+        'column': 'niq_at_chg1',
+        'func': quarterly_return_on_assets_change,
+        'direction': 'high',
+    },
+    'quarterly_return_on_equity_change': {
+        'column': 'niq_be_chg1',
+        'func': quarterly_return_on_equity_change,
+        'direction': 'high',
+    },
+    'standardized_earnings_surprise': {
+        'column': 'niq_su',
+        'func': standardized_earnings_surprise,
+        'direction': 'high',
+    },
+    'operating_cash_flow_to_assets_change': {
+        'column': 'ocf_at_chg1',
+        'func': operating_cash_flow_to_assets_change,
+        'direction': 'high',
+    },
+    'twelve_seven_momentum': {
+        'column': 'ret_12_7',
+        'func': twelve_seven_momentum,
+        'direction': 'high',
+    },
+    'standardized_revenue_surprise': {
+        'column': 'saleq_su',
+        'func': standardized_revenue_surprise,
+        'direction': 'high',
+    },
+    'annual_seasonality_year_one': {
+        'column': 'seas_1_1an',
+        'func': annual_seasonality_year_one,
+        'direction': 'high',
+    },
+    'tax_expense_change': {
+        'column': 'tax_gr1a',
+        'func': tax_expense_change,
         'direction': 'high',
     },
 }
