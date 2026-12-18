@@ -5,6 +5,8 @@ import pandas as pd
 
 from modules.factors.utils import (
     book_equity,
+    calculate_trailing_ebitda,
+    calculate_trailing_operating_accruals,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
@@ -181,7 +183,7 @@ def cbop_to_assets(data: pd.DataFrame) -> pd.DataFrame:
     }
     require_columns(data, required)
     result = data.copy()
-    cbop = _cash_based_operating_profit(result)
+    cbop = _cash_basedcalculate_trailing_ebitda(result)
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     result['cbop_assts'] = cbop / assets
     return drop_invalid_factor(result, 'cbop_assts')
@@ -212,7 +214,7 @@ def cbop_to_lagged_assets(data: pd.DataFrame) -> pd.DataFrame:
     }
     require_columns(data, required)
     result = data.copy()
-    cbop = _cash_based_operating_profit(result)
+    cbop = _cash_basedcalculate_trailing_ebitda(result)
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     lagged_assets = lag_quarterly_values(result, assets, quarters=4)
     result['cbop_assts_l1'] = cbop / lagged_assets
@@ -392,7 +394,7 @@ def operating_profit_to_assets(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    operating_profit = _operating_profit(result)
+    operating_profit = calculate_trailing_ebitda(result)
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     result['op_assts'] = operating_profit / assets
     return drop_invalid_factor(result, 'op_assts')
@@ -424,7 +426,7 @@ def operating_profit_to_lagged_assets(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    operating_profit = _operating_profit(result)
+    operating_profit = calculate_trailing_ebitda(result)
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     lagged_assets = lag_quarterly_values(result, assets, quarters=4)
     result['op_assts_l1'] = operating_profit / lagged_assets
@@ -458,7 +460,7 @@ def operating_leverage(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     revenue = calculate_trailing_sum(result, 'revenue', quarters=4)
-    operating_profit = _operating_profit(result)
+    operating_profit = calculate_trailing_ebitda(result)
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     result['opex_assts'] = (revenue - operating_profit) / assets
     return drop_invalid_factor(result, 'opex_assts')
@@ -495,13 +497,12 @@ def qmj_profitability(data: pd.DataFrame) -> pd.DataFrame:
     result['date'] = pd.to_datetime(result['date'], errors='raise')
     gross_profit = calculate_trailing_sum(result, 'gross_profit', quarters=4)
     revenue = calculate_trailing_sum(result, 'revenue', quarters=4)
-    net_income = calculate_trailing_sum(result, 'net_income', quarters=4)
+    operating_accruals, net_income = calculate_trailing_operating_accruals(result)
     operating_cash_flow = calculate_trailing_sum(
         result, 'operating_cash_flow', quarters=4
     )
     assets = pd.to_numeric(result['total_assets'], errors='coerce')
     equity = pd.to_numeric(result['shareholders_equity'], errors='coerce')
-    operating_accruals = net_income - operating_cash_flow
     components = pd.DataFrame(
         {
             'gp_assets': gross_profit / assets,
@@ -629,25 +630,7 @@ def assets_turnover(data: pd.DataFrame) -> pd.DataFrame:
     return drop_invalid_factor(result, 'assts_to')
 
 
-def _operating_profit(data: pd.DataFrame) -> pd.Series:
-    """Calculate trailing EBITDA from the accounting fields currently available.
-
-    Args:
-        data (pd.DataFrame): Quarterly panel containing operating income and D&A.
-
-    Returns:
-        pd.Series: Trailing-four-quarter EBITDA aligned to ``data``.
-    """
-    operating_income = calculate_trailing_sum(
-        data, 'operating_income', quarters=4
-    )
-    depreciation = calculate_trailing_sum(
-        data, 'depreciation_amortization', quarters=4
-    )
-    return operating_income + depreciation
-
-
-def _cash_based_operating_profit(data: pd.DataFrame) -> pd.Series:
+def _cash_basedcalculate_trailing_ebitda(data: pd.DataFrame) -> pd.Series:
     """Calculate trailing cash-based operating profit.
 
     Args:
@@ -656,13 +639,8 @@ def _cash_based_operating_profit(data: pd.DataFrame) -> pd.Series:
     Returns:
         pd.Series: Trailing cash-based operating profit aligned to ``data``.
     """
-    operating_profit = _operating_profit(data)
-    net_income = calculate_trailing_sum(data, 'net_income', quarters=4)
-    operating_cash_flow = calculate_trailing_sum(
-        data, 'operating_cash_flow', quarters=4
-    )
-    operating_accruals = net_income - operating_cash_flow
-    return operating_profit - operating_accruals
+    operating_accruals, _ = calculate_trailing_operating_accruals(data)
+    return calculate_trailing_ebitda(data) - operating_accruals
 
 
 def _zscore(values: pd.Series) -> pd.Series:

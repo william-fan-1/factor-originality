@@ -4,14 +4,21 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_excess_return,
     calculate_quarterly_rolling_stats,
+    calculate_turnover,
     drop_invalid_factor,
+    explained_variance,
     numeric_column,
     prepare_daily,
     require_columns,
+    rolling_correlation,
+    rolling_top_mean,
+    rolling_volatility,
+    rolling_window_moments,
+    rolling_window_sum,
+    window_covariances,
 )
-
-_BATCH_ROWS = 500_000
 
 
 def market_beta_60m(data: pd.DataFrame) -> pd.DataFrame:
@@ -117,15 +124,15 @@ def betting_against_beta(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'mktrf', 'rf'})
     result = prepare_daily(data)
-    excess = _excess_return(result)
+    excess = calculate_excess_return(result)
     market = numeric_column(result, 'mktrf')
     ticker = result['ticker']
     stock_3d = sum(excess.groupby(ticker, sort=False).shift(lag) for lag in range(3))
     market_3d = sum(market.groupby(ticker, sort=False).shift(lag) for lag in range(3))
 
-    correlation = _rolling_correlation(result, stock_3d, market_3d, 1260)
-    stock_volatility = _rolling_volatility(result, excess, 252)
-    market_volatility = _rolling_volatility(result, market, 252)
+    correlation = rolling_correlation(result, stock_3d, market_3d, 1260)
+    stock_volatility = rolling_volatility(result, excess, 252)
+    market_volatility = rolling_volatility(result, market, 252)
     result['betabab_1260d'] = correlation * stock_volatility / market_volatility
     return drop_invalid_factor(result, 'betabab_1260d')
 
@@ -159,10 +166,10 @@ def downside_beta(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'mktrf', 'rf'})
     result = prepare_daily(data)
-    excess = _excess_return(result)
+    excess = calculate_excess_return(result)
     market = numeric_column(result, 'mktrf')
-    moments = _window_moments(result, excess, [market], 252, subset=market.lt(0))
-    _, matrix, cross = _covariances(moments)
+    moments = rolling_window_moments(result, excess, [market], 252, subset=market.lt(0))
+    _, matrix, cross = window_covariances(moments)
     complete = moments['observed'].eq(252) & moments['n'].ge(2)
     result['betadown_252d'] = (cross[0] / matrix[0][0]).where(complete)
     return drop_invalid_factor(result, 'betadown_252d')
@@ -327,7 +334,7 @@ def maximum_daily_return(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret'})
     result = prepare_daily(data)
-    result['rmax1_21d'] = _rolling_top_mean(result, numeric_column(result, 'ret'), 21, 1)
+    result['rmax1_21d'] = rolling_top_mean(result, numeric_column(result, 'ret'), 21, 1)
     return drop_invalid_factor(result, 'rmax1_21d')
 
 
@@ -357,7 +364,7 @@ def highest_five_day_return(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret'})
     result = prepare_daily(data)
-    result['rmax5_21d'] = _rolling_top_mean(result, numeric_column(result, 'ret'), 21, 5)
+    result['rmax5_21d'] = rolling_top_mean(result, numeric_column(result, 'ret'), 21, 5)
     return drop_invalid_factor(result, 'rmax5_21d')
 
 
@@ -389,7 +396,7 @@ def return_volatility(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'rf'})
     result = prepare_daily(data)
-    result['rvol_21d'] = _rolling_volatility(result, _excess_return(result), 21)
+    result['rvol_21d'] = rolling_volatility(result, calculate_excess_return(result), 21)
     return drop_invalid_factor(result, 'rvol_21d')
 
 
@@ -514,143 +521,6 @@ def zero_trades_12m(data: pd.DataFrame) -> pd.DataFrame:
     return _zero_trades(data, 252, 'zero_trades_252d')
 
 
-def _excess_return(data: pd.DataFrame) -> pd.Series:
-    """Calculate daily excess returns, ``ret - rf``.
-
-    Args:
-        data (pd.DataFrame): Daily panel with ``ret`` and ``rf``.
-
-    Returns:
-        pd.Series: Excess returns aligned to ``data``.
-    """
-    return numeric_column(data, 'ret') - numeric_column(data, 'rf')
-
-
-def _window_sum(data: pd.DataFrame, values: pd.Series, window: int) -> pd.Series:
-    """Sum the last ``window`` rows of each ticker.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
-        values (pd.Series): Finite values aligned to ``data`` (no ``NaN``).
-        window (int): Number of trailing rows, including the current one.
-
-    Returns:
-        pd.Series: Window sums, ``NaN`` until a ticker has ``window`` rows.
-    """
-    ticker = data['ticker']
-    cumulative = values.groupby(ticker, sort=False).cumsum()
-    earlier = cumulative.groupby(ticker, sort=False).shift(window).fillna(0.0)
-    position = data.groupby('ticker', sort=False).cumcount()
-    return (cumulative - earlier).where(position >= window - 1)
-
-
-def _window_moments(
-    data: pd.DataFrame,
-    y: pd.Series,
-    xs: list[pd.Series],
-    window: int,
-    subset: pd.Series | None = None,
-) -> dict:
-    """Compute trailing-window raw moments of ``y`` and regressors ``xs``.
-
-    Rows with a missing ``y`` or regressor are excluded from every sum.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
-        y (pd.Series): Dependent variable aligned to ``data``.
-        xs (list[pd.Series]): Regressors aligned to ``data``.
-        window (int): Number of trailing rows, including the current one.
-        subset (pd.Series | None): Optional boolean mask restricting the rows
-            that enter the moments; ``observed`` still counts every valid row.
-
-    Returns:
-        dict: ``observed`` (valid rows in the window), ``n`` (rows used),
-            ``sy``, ``syy``, ``sx`` (list), ``sxx`` (dict keyed by index pair)
-            and ``sxy`` (list), all as window sums.
-    """
-    valid = y.notna()
-    for x in xs:
-        valid &= x.notna()
-    used = valid if subset is None else valid & subset.fillna(False)
-
-    def total(values: pd.Series) -> pd.Series:
-        return _window_sum(data, values.where(used, 0.0).fillna(0.0), window)
-
-    return {
-        'observed': _window_sum(data, valid.astype(float), window),
-        'n': _window_sum(data, used.astype(float), window),
-        'sy': total(y),
-        'syy': total(y * y),
-        'sx': [total(x) for x in xs],
-        'sxx': {
-            (i, j): total(xs[i] * xs[j])
-            for i in range(len(xs))
-            for j in range(i, len(xs))
-        },
-        'sxy': [total(x * y) for x in xs],
-    }
-
-
-def _covariances(moments: dict) -> tuple[pd.Series, list[list[pd.Series]], list[pd.Series]]:
-    """Convert window moments to ``n - 1`` variances and covariances.
-
-    Args:
-        moments (dict): Output of ``_window_moments``.
-
-    Returns:
-        tuple: ``var(y)``, the regressor covariance matrix as nested lists of
-            series, and ``cov(x_i, y)`` as a list of series.
-    """
-    n = moments['n'].where(moments['n'] > 1)
-    var_y = (moments['syy'] - moments['sy'] ** 2 / n) / (n - 1)
-    count = len(moments['sx'])
-    matrix = [[None] * count for _ in range(count)]
-    for (i, j), total in moments['sxx'].items():
-        value = (total - moments['sx'][i] * moments['sx'][j] / n) / (n - 1)
-        matrix[i][j] = matrix[j][i] = value
-    cross = [
-        (moments['sxy'][i] - moments['sx'][i] * moments['sy'] / n) / (n - 1)
-        for i in range(count)
-    ]
-    return var_y, matrix, cross
-
-
-def _explained_variance(matrix: list[list[pd.Series]], cross: list[pd.Series]) -> pd.Series:
-    """Compute ``c' S^-1 c``, the variance of ``y`` explained by the regressors.
-
-    Args:
-        matrix (list[list[pd.Series]]): Regressor covariance matrix.
-        cross (list[pd.Series]): Covariances of each regressor with ``y``.
-
-    Returns:
-        pd.Series: Explained variance, ``NaN`` where the matrix is singular or
-            any input is missing.
-    """
-    index = cross[0].index
-    sigma = np.stack(
-        [np.stack([matrix[i][j].to_numpy() for j in range(len(cross))], axis=1)
-         for i in range(len(cross))],
-        axis=1,
-    )
-    vector = np.stack([c.to_numpy() for c in cross], axis=1)
-    explained = np.full(len(index), np.nan)
-    usable = np.isfinite(sigma).all(axis=(1, 2)) & np.isfinite(vector).all(axis=1)
-    rows = np.flatnonzero(usable)
-    for start in range(0, len(rows), _BATCH_ROWS):
-        batch = rows[start:start + _BATCH_ROWS]
-        try:
-            solved = np.linalg.solve(sigma[batch], vector[batch][:, :, None])[:, :, 0]
-            explained[batch] = (solved * vector[batch]).sum(axis=1)
-        except np.linalg.LinAlgError:
-            for row in batch:
-                try:
-                    solved = np.linalg.solve(sigma[row], vector[row])
-                    explained[row] = solved @ vector[row]
-                except np.linalg.LinAlgError:
-                    continue
-    return pd.Series(explained, index=index)
-
-
 def _idiosyncratic_volatility(
     data: pd.DataFrame,
     factor_columns: list[str],
@@ -673,96 +543,13 @@ def _idiosyncratic_volatility(
     require_columns(data, {'ticker', 'date', 'ret', 'rf', *factor_columns})
     result = prepare_daily(data)
     regressors = [numeric_column(result, name) for name in factor_columns]
-    moments = _window_moments(result, _excess_return(result), regressors, window)
-    var_y, matrix, cross = _covariances(moments)
-    residual = (var_y - _explained_variance(matrix, cross)).where(
+    moments = rolling_window_moments(result, calculate_excess_return(result), regressors, window)
+    var_y, matrix, cross = window_covariances(moments)
+    residual = (var_y - explained_variance(matrix, cross)).where(
         moments['n'] >= max(minimum, len(regressors) + 2)
     )
     result[column] = np.sqrt(residual.clip(lower=0.0))
     return drop_invalid_factor(result, column)
-
-
-def _rolling_volatility(data: pd.DataFrame, values: pd.Series, window: int) -> pd.Series:
-    """Calculate the trailing ``n - 1`` standard deviation requiring a full valid window.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
-        values (pd.Series): Daily observations aligned to ``data``.
-        window (int): Number of trailing rows.
-
-    Returns:
-        pd.Series: Standard deviation, ``NaN`` unless all ``window`` rows are valid.
-    """
-    moments = _window_moments(data, values, [], window)
-    variance, _, _ = _covariances(moments)
-    return np.sqrt(variance.clip(lower=0.0)).where(moments['observed'].eq(window))
-
-
-def _rolling_correlation(
-    data: pd.DataFrame,
-    first: pd.Series,
-    second: pd.Series,
-    window: int,
-) -> pd.Series:
-    """Calculate the trailing correlation requiring a full valid window.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
-        first (pd.Series): First variable aligned to ``data``.
-        second (pd.Series): Second variable aligned to ``data``.
-        window (int): Number of trailing rows.
-
-    Returns:
-        pd.Series: Correlation, ``NaN`` unless all ``window`` rows are valid.
-    """
-    moments = _window_moments(data, first, [second], window)
-    var_first, matrix, cross = _covariances(moments)
-    correlation = cross[0] / np.sqrt(var_first * matrix[0][0])
-    return correlation.where(moments['observed'].eq(window))
-
-
-def _rolling_top_mean(
-    data: pd.DataFrame,
-    values: pd.Series,
-    window: int,
-    count: int,
-) -> pd.Series:
-    """Average the ``count`` largest values in each trailing window.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
-        values (pd.Series): Daily observations aligned to ``data``.
-        window (int): Number of trailing rows.
-        count (int): Number of largest values to average.
-
-    Returns:
-        pd.Series: Top-``count`` mean, ``NaN`` unless all ``window`` rows are valid.
-    """
-    array = values.to_numpy(dtype='float64')
-    output = np.full(len(array), np.nan)
-    for positions in data.groupby('ticker', sort=False).indices.values():
-        series = array[positions]
-        if len(series) < window:
-            continue
-        windows = np.lib.stride_tricks.sliding_window_view(series, window)
-        # NaN sorts last, so any missing value reaches the top slots and
-        # makes the mean missing.
-        top = np.sort(windows, axis=1)[:, -count:]
-        output[positions[window - 1:]] = top.mean(axis=1)
-    return pd.Series(output, index=data.index)
-
-
-def _turnover(data: pd.DataFrame) -> pd.Series:
-    """Calculate daily turnover, ``volume / shares_outstanding``.
-
-    Args:
-        data (pd.DataFrame): Panel with ``volume`` and ``shares_outstanding``.
-
-    Returns:
-        pd.Series: Daily turnover, ``NaN`` where shares are not positive.
-    """
-    shares = numeric_column(data, 'shares_outstanding')
-    return numeric_column(data, 'volume') / shares.where(shares.gt(0))
 
 
 def _mean_turnover(data: pd.DataFrame, window: int) -> pd.Series:
@@ -775,10 +562,10 @@ def _mean_turnover(data: pd.DataFrame, window: int) -> pd.Series:
     Returns:
         pd.Series: Mean daily turnover, ``NaN`` unless all rows are valid.
     """
-    turnover = _turnover(data)
+    turnover = calculate_turnover(data)
     valid = turnover.notna()
-    total = _window_sum(data, turnover.fillna(0.0), window)
-    observed = _window_sum(data, valid.astype(float), window)
+    total = rolling_window_sum(data, turnover.fillna(0.0), window)
+    observed = rolling_window_sum(data, valid.astype(float), window)
     return (total / window).where(observed.eq(window))
 
 
@@ -796,8 +583,8 @@ def _zero_trades(data: pd.DataFrame, window: int, column: str) -> pd.DataFrame:
     require_columns(data, {'ticker', 'date', 'volume', 'shares_outstanding'})
     result = prepare_daily(data)
     volume = numeric_column(result, 'volume')
-    zero_days = _window_sum(result, volume.eq(0).astype(float), window)
-    observed = _window_sum(result, volume.notna().astype(float), window)
+    zero_days = rolling_window_sum(result, volume.eq(0).astype(float), window)
+    observed = rolling_window_sum(result, volume.notna().astype(float), window)
     tie_break = 0.5 / (1.0 + _mean_turnover(result, window))
     result[column] = (zero_days + tie_break).where(observed.eq(window))
     return drop_invalid_factor(result, column)

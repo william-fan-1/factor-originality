@@ -5,6 +5,7 @@ import pandas as pd
 
 from modules.factors.utils import (
     book_equity,
+    calculate_trailing_ebitda,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_by_months,
@@ -64,14 +65,10 @@ def altman_z_score(data: pd.DataFrame) -> pd.DataFrame:
     assets = assets.where(assets > 0)
     liabilities = numeric_column(result, 'total_liabilities')
     liabilities = liabilities.where(liabilities > 0)
-    result['_ebitda'] = (
-        numeric_column(result, 'operating_income')
-        + numeric_column(result, 'depreciation_amortization')
-    )
     result['_sales'] = numeric_column(result, 'revenue')
-    ebitda = calculate_trailing_sum(result, '_ebitda', quarters=4)
+    ebitda = calculate_trailing_ebitda(result)
     sales = calculate_trailing_sum(result, '_sales', quarters=4)
-    result = result.drop(columns=['_ebitda', '_sales'])
+    result = result.drop(columns=['_sales'])
     market_equity = _market_cap_at_period_end(result)
     result['z_score'] = (
         1.2 * (

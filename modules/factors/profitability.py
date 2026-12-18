@@ -1,16 +1,19 @@
 """Implement profitability factors."""
 
-import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
     book_equity,
+    calculate_dollar_volume,
+    calculate_trailing_ebitda,
     calculate_trailing_sum,
+    calculate_turnover,
     drop_invalid_factor,
     lag_quarterly_values,
     numeric_column,
     prepare_daily,
     require_columns,
+    rolling_coefficient_of_variation,
 )
 
 _VOLUME_WINDOW = 126
@@ -44,8 +47,8 @@ def dollar_volume_variation(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'close', 'volume'})
     result = prepare_daily(data)
-    dollar_volume = numeric_column(result, 'close').abs() * numeric_column(result, 'volume')
-    result['dolvol_var_126d'] = _rolling_variation(result, dollar_volume)
+    dollar_volume = calculate_dollar_volume(result)
+    result['dolvol_var_126d'] = rolling_coefficient_of_variation(result, dollar_volume, _VOLUME_WINDOW)
     return drop_invalid_factor(result, 'dolvol_var_126d')
 
 def piotroski_f_score(data: pd.DataFrame) -> pd.DataFrame:
@@ -443,9 +446,10 @@ def turnover_variation(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'volume', 'shares_outstanding'})
     result = prepare_daily(data)
-    shares = _positive(numeric_column(result, 'shares_outstanding'))
-    turnover = numeric_column(result, 'volume') / shares
-    result['turnover_var_126d'] = _rolling_variation(result, turnover)
+    turnover = calculate_turnover(result)
+    result['turnover_var_126d'] = rolling_coefficient_of_variation(
+        result, turnover, _VOLUME_WINDOW
+    )
     return drop_invalid_factor(result, 'turnover_var_126d')
 
 _OPE_COLUMNS = {
@@ -468,10 +472,8 @@ def _trailing_operating_profit(data: pd.DataFrame) -> pd.Series:
     Returns:
         pd.Series: Trailing-four-quarter operating profit aligned to ``data``.
     """
-    return (
-        calculate_trailing_sum(data, 'operating_income', quarters=4)
-        + calculate_trailing_sum(data, 'depreciation_amortization', quarters=4)
-        - calculate_trailing_sum(data, 'interest_expense', quarters=4)
+    return calculate_trailing_ebitda(data) - calculate_trailing_sum(
+        data, 'interest_expense', quarters=4
     )
 
 def _trailing_operating_profit_to_equity(data: pd.DataFrame) -> pd.Series:
@@ -495,23 +497,6 @@ def _positive(values: pd.Series) -> pd.Series:
         pd.Series: ``values`` with entries at or below zero replaced by ``NaN``.
     """
     return values.where(values.gt(0))
-
-def _rolling_variation(data: pd.DataFrame, values: pd.Series) -> pd.Series:
-    """Calculate the trailing coefficient of variation within each ticker.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted data with a fresh index.
-        values (pd.Series): Daily observations aligned to ``data``.
-
-    Returns:
-        pd.Series: ``std / mean`` over the last 126 rows, ``NaN`` until the
-            window is full or when the mean is zero.
-    """
-    window = values.groupby(data['ticker'], sort=False).rolling(
-        _VOLUME_WINDOW, min_periods=_VOLUME_WINDOW
-    )
-    variation = (window.std() / window.mean()).reset_index(level=0, drop=True)
-    return variation.replace([np.inf, -np.inf], np.nan).reindex(data.index)
 
 __all__ = [
     'dollar_volume_variation',

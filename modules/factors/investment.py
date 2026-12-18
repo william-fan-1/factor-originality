@@ -3,7 +3,10 @@
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_change_scaled_by_total_assets,
     calculate_momentum,
+    calculate_noncurrent_operating_assets,
+    calculate_noncurrent_operating_liabilities,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
@@ -158,10 +161,9 @@ def noa_change(data: pd.DataFrame) -> pd.DataFrame:
     net_operating_assets = (
         (assets - cash) - (liabilities - short_debt - long_debt)
     )
-    prior_noa = lag_quarterly_values(
-        result, net_operating_assets, quarters=4
+    result['noa_gr1_a'] = calculate_change_scaled_by_total_assets(
+        result, net_operating_assets
     )
-    result['noa_gr1_a'] = (net_operating_assets - prior_noa) / assets
     return drop_invalid_factor(result, 'noa_gr1_a')
 
 def common_equity_change(data: pd.DataFrame) -> pd.DataFrame:
@@ -192,9 +194,7 @@ def common_equity_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     equity = pd.to_numeric(result['shareholders_equity'], errors='coerce')
-    assets = pd.to_numeric(result['total_assets'], errors='coerce')
-    lagged_equity = lag_quarterly_values(result, equity, quarters=4)
-    result['be_gr1_a'] = (equity - lagged_equity) / assets
+    result['be_gr1_a'] = calculate_change_scaled_by_total_assets(result, equity)
     return drop_invalid_factor(result, 'be_gr1_a')
 
 
@@ -232,12 +232,10 @@ def coa_change(data: pd.DataFrame) -> pd.DataFrame:
     result = data.copy()
     current_assets = pd.to_numeric(result['current_assets'], errors='coerce')
     cash = pd.to_numeric(result['cash_and_equivalents'], errors='coerce')
-    assets = pd.to_numeric(result['total_assets'], errors='coerce')
     current_operating_assets = current_assets - cash
-    lagged_coa = lag_quarterly_values(
-        result, current_operating_assets, quarters=4
+    result['coa_gr1_a'] = calculate_change_scaled_by_total_assets(
+        result, current_operating_assets
     )
-    result['coa_gr1_a'] = (current_operating_assets - lagged_coa) / assets
     return drop_invalid_factor(result, 'coa_gr1_a')
 
 
@@ -279,12 +277,10 @@ def col_change(data: pd.DataFrame) -> pd.DataFrame:
     short_term_debt = pd.to_numeric(
         result['short_term_debt'], errors='coerce'
     )
-    assets = pd.to_numeric(result['total_assets'], errors='coerce')
     current_operating_liabilities = current_liabilities - short_term_debt
-    lagged_col = lag_quarterly_values(
-        result, current_operating_liabilities, quarters=4
+    result['col_gr1_a'] = calculate_change_scaled_by_total_assets(
+        result, current_operating_liabilities
     )
-    result['col_gr1_a'] = (current_operating_liabilities - lagged_col) / assets
     return drop_invalid_factor(result, 'col_gr1_a')
 
 
@@ -468,9 +464,8 @@ def noncurrent_operating_assets_change(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    ncoa = _noncurrent_operating_assets(result)
-    change = ncoa - lag_quarterly_values(result, ncoa, quarters=4)
-    result['ncoa_gr1_a'] = change / numeric_column(result, 'total_assets')
+    ncoa = calculate_noncurrent_operating_assets(result)
+    result['ncoa_gr1_a'] = calculate_change_scaled_by_total_assets(result, ncoa)
     return drop_invalid_factor(result, 'ncoa_gr1_a')
 
 
@@ -513,14 +508,11 @@ def net_noncurrent_operating_assets_change(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    noncurrent_liabilities = (
-        numeric_column(result, 'total_liabilities')
-        - numeric_column(result, 'current_liabilities')
-        - numeric_column(result, 'long_term_debt')
+    nncoa = (
+        calculate_noncurrent_operating_assets(result)
+        - calculate_noncurrent_operating_liabilities(result)
     )
-    nncoa = _noncurrent_operating_assets(result) - noncurrent_liabilities
-    change = nncoa - lag_quarterly_values(result, nncoa, quarters=4)
-    result['nncoa_gr1_a'] = change / numeric_column(result, 'total_assets')
+    result['nncoa_gr1_a'] = calculate_change_scaled_by_total_assets(result, nncoa)
     return drop_invalid_factor(result, 'nncoa_gr1_a')
 
 
@@ -604,8 +596,7 @@ def inventory_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     inventories = numeric_column(result, 'inventories')
-    change = inventories - lag_quarterly_values(result, inventories, quarters=4)
-    result['inv_gr1_a'] = change / numeric_column(result, 'total_assets')
+    result['inv_gr1_a'] = calculate_change_scaled_by_total_assets(result, inventories)
     return drop_invalid_factor(result, 'inv_gr1_a')
 
 
@@ -726,23 +717,6 @@ def _capex_growth(
     result[column] = trailing_capex / prior_capex.where(prior_capex > 0) - 1
     result = result.drop(columns='_capex_magnitude')
     return drop_invalid_factor(result, column)
-
-
-def _noncurrent_operating_assets(data: pd.DataFrame) -> pd.Series:
-    """Calculate JKP ``NCOA* = AT* - CA* - IVAO``, treating missing IVAO as zero.
-
-    Args:
-        data (pd.DataFrame): Data containing ``total_assets``,
-            ``current_assets``, and ``investment_and_advances``.
-
-    Returns:
-        pd.Series: Noncurrent operating assets.
-    """
-    return (
-        numeric_column(data, 'total_assets')
-        - numeric_column(data, 'current_assets')
-        - numeric_column(data, 'investment_and_advances').fillna(0.0)
-    )
 
 
 __all__ = [

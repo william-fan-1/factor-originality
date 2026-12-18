@@ -1,14 +1,16 @@
 """Implement size factors."""
 
-import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_dollar_volume,
+    calculate_market_cap,
     calculate_trailing_sum,
     drop_invalid_factor,
     numeric_column,
     prepare_daily,
     require_columns,
+    rolling_window_mean,
 )
 
 _WINDOW = 126
@@ -41,9 +43,9 @@ def amihud_illiquidity(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'close', 'volume'})
     result = prepare_daily(data)
-    dollar_volume = _dollar_volume(result)
+    dollar_volume = calculate_dollar_volume(result)
     ratio = numeric_column(result, 'ret').abs() / dollar_volume.where(dollar_volume.gt(0))
-    result['ami_126d'] = _rolling_mean(result, ratio) * 1_000_000
+    result['ami_126d'] = rolling_window_mean(result, ratio, _WINDOW) * 1_000_000
     return drop_invalid_factor(result, 'ami_126d')
 
 
@@ -73,7 +75,7 @@ def dollar_trading_volume(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'close', 'volume'})
     result = prepare_daily(data)
-    result['dolvol_126d'] = _rolling_mean(result, _dollar_volume(result))
+    result['dolvol_126d'] = rolling_window_mean(result, calculate_dollar_volume(result), _WINDOW)
     return drop_invalid_factor(result, 'dolvol_126d')
 
 
@@ -102,7 +104,7 @@ def market_equity(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'close', 'shares_outstanding'})
     result = data.copy()
-    equity = _market_equity(result)
+    equity = calculate_market_cap(result)['market_cap']
     result['market_equity'] = equity.where(equity.gt(0))
     return drop_invalid_factor(result, 'market_equity')
 
@@ -171,49 +173,9 @@ def research_to_market(data: pd.DataFrame) -> pd.DataFrame:
     result['_rd'] = numeric_column(result, 'research_and_development')
     research = calculate_trailing_sum(result, '_rd', quarters=4)
     result = result.drop(columns=['_rd'])
-    equity = _market_equity(result)
+    equity = calculate_market_cap(result)['market_cap']
     result['rd_me'] = research / equity.where(equity.gt(0))
     return drop_invalid_factor(result, 'rd_me')
-
-
-def _market_equity(data: pd.DataFrame) -> pd.Series:
-    """Calculate ``|close| * shares_outstanding``.
-
-    Args:
-        data (pd.DataFrame): Panel with ``close`` and ``shares_outstanding``.
-
-    Returns:
-        pd.Series: Market equity aligned to ``data``.
-    """
-    return numeric_column(data, 'close').abs() * numeric_column(data, 'shares_outstanding')
-
-
-def _dollar_volume(data: pd.DataFrame) -> pd.Series:
-    """Calculate daily dollar volume ``|close| * volume``.
-
-    Args:
-        data (pd.DataFrame): Panel with ``close`` and ``volume``.
-
-    Returns:
-        pd.Series: Dollar volume aligned to ``data``.
-    """
-    return numeric_column(data, 'close').abs() * numeric_column(data, 'volume')
-
-
-def _rolling_mean(data: pd.DataFrame, values: pd.Series) -> pd.Series:
-    """Calculate the trailing 126-row mean within each ticker, requiring a full valid window.
-
-    Args:
-        data (pd.DataFrame): Ticker-date-sorted data with a fresh index.
-        values (pd.Series): Daily observations aligned to ``data``.
-
-    Returns:
-        pd.Series: Mean over the last 126 rows, ``NaN`` unless all rows are valid.
-    """
-    mean = values.replace([np.inf, -np.inf], np.nan).groupby(
-        data['ticker'], sort=False
-    ).rolling(_WINDOW, min_periods=_WINDOW).mean()
-    return mean.reset_index(level=0, drop=True).reindex(data.index)
 
 
 __all__ = [

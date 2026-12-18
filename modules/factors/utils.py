@@ -9,6 +9,7 @@ import pandas as pd
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 RAW_DATA_DIR = PROJECT_ROOT / 'data' / 'raw_data'
+_BATCH_ROWS = 500_000
 
 
 def load_fundamental_data(
@@ -643,17 +644,450 @@ def calculate_momentum(
     result[factor] = numerator / denominator - 1
     return drop_invalid_factor(result, factor)
 
+def calculate_excess_return(data: pd.DataFrame) -> pd.Series:
+    """Calculate daily excess returns, ``ret - rf``.
+
+    Args:
+        data (pd.DataFrame): Daily panel with ``ret`` and ``rf``.
+
+    Returns:
+        pd.Series: Excess returns aligned to ``data``.
+    """
+    return numeric_column(data, 'ret') - numeric_column(data, 'rf')
+
+def rolling_window_sum(data: pd.DataFrame, values: pd.Series, window: int) -> pd.Series:
+    """Sum the last ``window`` rows of each ticker.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        values (pd.Series): Finite values aligned to ``data`` (no ``NaN``).
+        window (int): Number of trailing rows, including the current one.
+
+    Returns:
+        pd.Series: Window sums, ``NaN`` until a ticker has ``window`` rows.
+    """
+    ticker = data['ticker']
+    cumulative = values.groupby(ticker, sort=False).cumsum()
+    earlier = cumulative.groupby(ticker, sort=False).shift(window).fillna(0.0)
+    position = data.groupby('ticker', sort=False).cumcount()
+    return (cumulative - earlier).where(position >= window - 1)
+
+def rolling_window_moments(
+    data: pd.DataFrame,
+    y: pd.Series,
+    xs: list[pd.Series],
+    window: int,
+    subset: pd.Series | None = None,
+) -> dict:
+    """Compute trailing-window raw moments of ``y`` and regressors ``xs``.
+
+    Rows with a missing ``y`` or regressor are excluded from every sum.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        y (pd.Series): Dependent variable aligned to ``data``.
+        xs (list[pd.Series]): Regressors aligned to ``data``.
+        window (int): Number of trailing rows, including the current one.
+        subset (pd.Series | None): Optional boolean mask restricting the rows
+            that enter the moments; ``observed`` still counts every valid row.
+
+    Returns:
+        dict: ``observed`` (valid rows in the window), ``n`` (rows used),
+            ``sy``, ``syy``, ``sx`` (list), ``sxx`` (dict keyed by index pair)
+            and ``sxy`` (list), all as window sums.
+    """
+    valid = y.notna()
+    for x in xs:
+        valid &= x.notna()
+    used = valid if subset is None else valid & subset.fillna(False)
+
+    def total(values: pd.Series) -> pd.Series:
+        return rolling_window_sum(data, values.where(used, 0.0).fillna(0.0), window)
+
+    return {
+        'observed': rolling_window_sum(data, valid.astype(float), window),
+        'n': rolling_window_sum(data, used.astype(float), window),
+        'sy': total(y),
+        'syy': total(y * y),
+        'sx': [total(x) for x in xs],
+        'sxx': {
+            (i, j): total(xs[i] * xs[j])
+            for i in range(len(xs))
+            for j in range(i, len(xs))
+        },
+        'sxy': [total(x * y) for x in xs],
+    }
+
+def window_covariances(moments: dict) -> tuple[pd.Series, list[list[pd.Series]], list[pd.Series]]:
+    """Convert window moments to ``n - 1`` variances and covariances.
+
+    Args:
+        moments (dict): Output of ``rolling_window_moments``.
+
+    Returns:
+        tuple: ``var(y)``, the regressor covariance matrix as nested lists of
+            series, and ``cov(x_i, y)`` as a list of series.
+    """
+    n = moments['n'].where(moments['n'] > 1)
+    var_y = (moments['syy'] - moments['sy'] ** 2 / n) / (n - 1)
+    count = len(moments['sx'])
+    matrix = [[None] * count for _ in range(count)]
+    for (i, j), total in moments['sxx'].items():
+        value = (total - moments['sx'][i] * moments['sx'][j] / n) / (n - 1)
+        matrix[i][j] = matrix[j][i] = value
+    cross = [
+        (moments['sxy'][i] - moments['sx'][i] * moments['sy'] / n) / (n - 1)
+        for i in range(count)
+    ]
+    return var_y, matrix, cross
+
+def explained_variance(matrix: list[list[pd.Series]], cross: list[pd.Series]) -> pd.Series:
+    """Compute ``c' S^-1 c``, the variance of ``y`` explained by the regressors.
+
+    Args:
+        matrix (list[list[pd.Series]]): Regressor covariance matrix.
+        cross (list[pd.Series]): Covariances of each regressor with ``y``.
+
+    Returns:
+        pd.Series: Explained variance, ``NaN`` where the matrix is singular or
+            any input is missing.
+    """
+    index = cross[0].index
+    sigma = np.stack(
+        [np.stack([matrix[i][j].to_numpy() for j in range(len(cross))], axis=1)
+         for i in range(len(cross))],
+        axis=1,
+    )
+    vector = np.stack([c.to_numpy() for c in cross], axis=1)
+    explained = np.full(len(index), np.nan)
+    usable = np.isfinite(sigma).all(axis=(1, 2)) & np.isfinite(vector).all(axis=1)
+    rows = np.flatnonzero(usable)
+    for start in range(0, len(rows), _BATCH_ROWS):
+        batch = rows[start:start + _BATCH_ROWS]
+        try:
+            solved = np.linalg.solve(sigma[batch], vector[batch][:, :, None])[:, :, 0]
+            explained[batch] = (solved * vector[batch]).sum(axis=1)
+        except np.linalg.LinAlgError:
+            for row in batch:
+                try:
+                    solved = np.linalg.solve(sigma[row], vector[row])
+                    explained[row] = solved @ vector[row]
+                except np.linalg.LinAlgError:
+                    continue
+    return pd.Series(explained, index=index)
+
+def rolling_volatility(data: pd.DataFrame, values: pd.Series, window: int) -> pd.Series:
+    """Calculate the trailing ``n - 1`` standard deviation requiring a full valid window.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        values (pd.Series): Daily observations aligned to ``data``.
+        window (int): Number of trailing rows.
+
+    Returns:
+        pd.Series: Standard deviation, ``NaN`` unless all ``window`` rows are valid.
+    """
+    moments = rolling_window_moments(data, values, [], window)
+    variance, _, _ = window_covariances(moments)
+    return np.sqrt(variance.clip(lower=0.0)).where(moments['observed'].eq(window))
+
+def rolling_correlation(
+    data: pd.DataFrame,
+    first: pd.Series,
+    second: pd.Series,
+    window: int,
+) -> pd.Series:
+    """Calculate the trailing correlation requiring a full valid window.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        first (pd.Series): First variable aligned to ``data``.
+        second (pd.Series): Second variable aligned to ``data``.
+        window (int): Number of trailing rows.
+
+    Returns:
+        pd.Series: Correlation, ``NaN`` unless all ``window`` rows are valid.
+    """
+    moments = rolling_window_moments(data, first, [second], window)
+    var_first, matrix, cross = window_covariances(moments)
+    correlation = cross[0] / np.sqrt(var_first * matrix[0][0])
+    return correlation.where(moments['observed'].eq(window))
+
+def rolling_top_mean(
+    data: pd.DataFrame,
+    values: pd.Series,
+    window: int,
+    count: int,
+) -> pd.Series:
+    """Average the ``count`` largest values in each trailing window.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        values (pd.Series): Daily observations aligned to ``data``.
+        window (int): Number of trailing rows.
+        count (int): Number of largest values to average.
+
+    Returns:
+        pd.Series: Top-``count`` mean, ``NaN`` unless all ``window`` rows are valid.
+    """
+    array = values.to_numpy(dtype='float64')
+    output = np.full(len(array), np.nan)
+    for positions in data.groupby('ticker', sort=False).indices.values():
+        series = array[positions]
+        if len(series) < window:
+            continue
+        windows = np.lib.stride_tricks.sliding_window_view(series, window)
+        # NaN sorts last, so any missing value reaches the top slots and
+        # makes the mean missing.
+        top = np.sort(windows, axis=1)[:, -count:]
+        output[positions[window - 1:]] = top.mean(axis=1)
+    return pd.Series(output, index=data.index)
+
+def rolling_regression_residuals(
+    excess: np.ndarray,
+    factors: np.ndarray,
+    window: int,
+    minimum: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Fit a rolling least-squares regression with an intercept for one security.
+
+    Each window of ``window`` rows is regressed separately on the factor
+    columns; rows with a missing return or factor are excluded from that window.
+
+    Args:
+        excess (np.ndarray): Daily excess returns of one security, shape ``(rows,)``.
+        factors (np.ndarray): Daily factor returns, shape ``(rows, k)``.
+        window (int): Number of trailing rows in each regression.
+        minimum (int): Minimum valid rows in a window (at least ``k + 2`` are
+            always required).
+
+    Returns:
+        tuple[np.ndarray, np.ndarray, np.ndarray]: ``residual`` and ``valid``,
+            both of shape ``(rows - window + 1, window)`` (residuals are zero
+            where a row is invalid), and ``usable``, a boolean vector marking
+            windows with enough valid rows and a non-singular fit. Entries of
+            ``residual`` for windows that are not ``usable`` must be ignored.
+    """
+    y = np.lib.stride_tricks.sliding_window_view(excess, window)
+    x = np.lib.stride_tricks.sliding_window_view(factors, window, axis=0).transpose(0, 2, 1)
+    valid = np.isfinite(y) & np.isfinite(x).all(axis=2)
+    usable = valid.sum(axis=1) >= max(minimum, factors.shape[1] + 2)
+    y_valid = np.where(valid, y, 0.0)
+    design = np.concatenate(
+        [valid[:, :, None].astype('float64'), np.where(valid[:, :, None], x, 0.0)],
+        axis=2,
+    )
+    gram = np.einsum('wij,wik->wjk', design, design)
+    moment = np.einsum('wij,wi->wj', design, y_valid)
+    gram[~usable] = np.eye(design.shape[2])
+    beta = np.full_like(moment, np.nan)
+    try:
+        beta = np.linalg.solve(gram, moment[:, :, None])[:, :, 0]
+    except np.linalg.LinAlgError:
+        for row in np.flatnonzero(usable):
+            try:
+                beta[row] = np.linalg.solve(gram[row], moment[row])
+            except np.linalg.LinAlgError:
+                usable[row] = False
+    residual = np.where(valid, y_valid - np.einsum('wij,wj->wi', design, beta), 0.0)
+    return residual, valid, usable
+
+def calculate_turnover(data: pd.DataFrame) -> pd.Series:
+    """Calculate daily share turnover, ``volume / shares_outstanding``.
+
+    Args:
+        data (pd.DataFrame): Panel with ``volume`` and ``shares_outstanding``.
+
+    Returns:
+        pd.Series: Daily turnover aligned to ``data``, ``NaN`` where shares are
+            not positive.
+    """
+    shares = numeric_column(data, 'shares_outstanding')
+    return numeric_column(data, 'volume') / shares.where(shares.gt(0))
+
+def calculate_dollar_volume(data: pd.DataFrame) -> pd.Series:
+    """Calculate daily dollar volume, ``|close| * volume``.
+
+    Args:
+        data (pd.DataFrame): Panel with ``close`` and ``volume``.
+
+    Returns:
+        pd.Series: Dollar volume aligned to ``data``.
+    """
+    return numeric_column(data, 'close').abs() * numeric_column(data, 'volume')
+
+def rolling_window_mean(data: pd.DataFrame, values: pd.Series, window: int) -> pd.Series:
+    """Calculate the trailing mean of each ticker, requiring a full valid window.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        values (pd.Series): Daily observations aligned to ``data``.
+        window (int): Number of trailing rows, including the current one.
+
+    Returns:
+        pd.Series: Mean over the last ``window`` rows, ``NaN`` unless every row
+            is finite.
+    """
+    mean = values.replace([np.inf, -np.inf], np.nan).groupby(
+        data['ticker'], sort=False
+    ).rolling(window, min_periods=window).mean()
+    return mean.reset_index(level=0, drop=True).reindex(data.index)
+
+def rolling_coefficient_of_variation(
+    data: pd.DataFrame,
+    values: pd.Series,
+    window: int,
+) -> pd.Series:
+    """Calculate the trailing ``std / mean`` of each ticker over a full window.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted panel with a fresh index.
+        values (pd.Series): Daily observations aligned to ``data``.
+        window (int): Number of trailing rows, including the current one.
+
+    Returns:
+        pd.Series: Sample (``n - 1``) standard deviation over mean, ``NaN`` until
+            the window is full or when the mean is zero.
+    """
+    rolling = values.groupby(data['ticker'], sort=False).rolling(
+        window, min_periods=window
+    )
+    variation = (rolling.std() / rolling.mean()).reset_index(level=0, drop=True)
+    return variation.replace([np.inf, -np.inf], np.nan).reindex(data.index)
+
+def calculate_trailing_ebitda(data: pd.DataFrame) -> pd.Series:
+    """Calculate trailing four-quarter EBITDA, ``operating_income + depreciation_amortization``.
+
+    Args:
+        data (pd.DataFrame): Quarterly panel with ``ticker``, ``period_end``,
+            ``operating_income`` and ``depreciation_amortization``.
+
+    Returns:
+        pd.Series: Trailing-four-quarter EBITDA aligned to ``data``.
+    """
+    return (
+        calculate_trailing_sum(data, 'operating_income', quarters=4)
+        + calculate_trailing_sum(data, 'depreciation_amortization', quarters=4)
+    )
+
+def calculate_trailing_operating_accruals(
+    data: pd.DataFrame,
+) -> tuple[pd.Series, pd.Series]:
+    """Calculate trailing four-quarter operating accruals and net income.
+
+    Args:
+        data (pd.DataFrame): Quarterly panel with ``ticker``, ``period_end``,
+            ``net_income`` and ``operating_cash_flow``.
+
+    Returns:
+        tuple[pd.Series, pd.Series]: Operating accruals (net income less
+            operating cash flow) and net income, both aligned to ``data``.
+    """
+    net_income = calculate_trailing_sum(data, 'net_income', quarters=4)
+    operating_cash_flow = calculate_trailing_sum(
+        data, 'operating_cash_flow', quarters=4
+    )
+    return net_income - operating_cash_flow, net_income
+
+def calculate_lagged_monthly_return(
+    data: pd.DataFrame,
+    prices: pd.Series,
+    months: int,
+) -> pd.Series:
+    """Calculate the return of the calendar month that ended ``months`` months ago.
+
+    Args:
+        data (pd.DataFrame): Ticker-date-sorted data with a fresh index.
+        prices (pd.Series): Adjusted prices aligned to ``data``.
+        months (int): Calendar-month lag of the month's end price; the start
+            price is one month further back.
+
+    Returns:
+        pd.Series: ``P(t - months) / P(t - months - 1) - 1``, looked up with
+            ``lag_by_months`` so no later observation is used.
+    """
+    return lag_by_months(data, prices, months) / lag_by_months(data, prices, months + 1) - 1
+
+def calculate_noncurrent_operating_assets(data: pd.DataFrame) -> pd.Series:
+    """Calculate JKP ``NCOA* = AT* - CA* - IVAO``, treating missing IVAO as zero.
+
+    Args:
+        data (pd.DataFrame): Data containing ``total_assets``, ``current_assets``
+            and ``investment_and_advances``.
+
+    Returns:
+        pd.Series: Noncurrent operating assets aligned to ``data``.
+    """
+    return (
+        numeric_column(data, 'total_assets')
+        - numeric_column(data, 'current_assets')
+        - numeric_column(data, 'investment_and_advances').fillna(0.0)
+    )
+
+def calculate_noncurrent_operating_liabilities(data: pd.DataFrame) -> pd.Series:
+    """Calculate JKP ``NCOL* = LT - CL* - DLTT``.
+
+    Args:
+        data (pd.DataFrame): Data containing ``total_liabilities``,
+            ``current_liabilities`` and ``long_term_debt``.
+
+    Returns:
+        pd.Series: Noncurrent operating liabilities aligned to ``data``.
+    """
+    return (
+        numeric_column(data, 'total_liabilities')
+        - numeric_column(data, 'current_liabilities')
+        - numeric_column(data, 'long_term_debt')
+    )
+
+def calculate_change_scaled_by_total_assets(
+    data: pd.DataFrame,
+    values: pd.Series,
+    quarters: int = 4,
+) -> pd.Series:
+    """Calculate a change in ``values`` scaled by the **current total assets**.
+
+    The denominator is ``total_assets`` of the latest available quarter (the
+    same row as ``values``), not an average or a lagged value. Following the
+    JKP rule that variables are missing when ``AT* <= 0``, the result is
+    ``NaN`` where total assets are not positive.
+
+    Args:
+        data (pd.DataFrame): Point-in-time data containing ``ticker``,
+            ``period_end`` and ``total_assets``.
+        values (pd.Series): Quarterly values (stocks or trailing sums) aligned
+            to ``data``.
+        quarters (int): Number of unique fiscal quarters of the change.
+
+    Returns:
+        pd.Series: ``(values - values lagged by quarters) / total_assets``
+            aligned to ``data``.
+    """
+    assets = numeric_column(data, 'total_assets')
+    change = values - lag_quarterly_values(data, values, quarters=quarters)
+    return change / assets.where(assets.gt(0))
+
 
 __all__ = [
     'add_index_membership',
     'align_data',
     'book_equity',
+    'calculate_change_scaled_by_total_assets',
+    'calculate_dollar_volume',
+    'calculate_excess_return',
+    'calculate_lagged_monthly_return',
     'calculate_market_cap',
     'calculate_momentum',
+    'calculate_noncurrent_operating_assets',
+    'calculate_noncurrent_operating_liabilities',
     'calculate_quarterly_rolling_stats',
     'calculate_returns',
+    'calculate_trailing_ebitda',
+    'calculate_trailing_operating_accruals',
     'calculate_trailing_sum',
+    'calculate_turnover',
     'drop_invalid_factor',
+    'explained_variance',
     'lag_by_months',
     'lag_quarterly_values',
     'load_fundamental_data',
@@ -662,6 +1096,15 @@ __all__ = [
     'prepare_daily',
     'prepare_prices',
     'require_columns',
+    'rolling_coefficient_of_variation',
+    'rolling_correlation',
+    'rolling_regression_residuals',
+    'rolling_top_mean',
+    'rolling_volatility',
+    'rolling_window_mean',
+    'rolling_window_moments',
+    'rolling_window_sum',
     'total_debt',
+    'window_covariances',
     'winsorize',
 ]

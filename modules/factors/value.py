@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_trailing_ebitda,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_by_months,
@@ -235,12 +236,7 @@ def ebitda_to_mev(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    result['_ebitda'] = (
-        numeric_column(result, 'operating_income')
-        + numeric_column(result, 'depreciation_amortization')
-    )
-    trailing_ebitda = calculate_trailing_sum(result, '_ebitda', quarters=4)
-    result = result.drop(columns='_ebitda')
+    trailing_ebitda = calculate_trailing_ebitda(result)
     result['ebitda_mev'] = trailing_ebitda / _market_enterprise_value(result)
     return drop_invalid_factor(result, 'ebitda_mev')
 

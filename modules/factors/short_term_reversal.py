@@ -4,21 +4,19 @@ import numpy as np
 import pandas as pd
 from numpy.lib.stride_tricks import sliding_window_view
 
-from modules.factors.low_risk import (
-    _excess_return,
-    _rolling_top_mean,
-    _rolling_volatility,
-)
 from modules.factors.utils import (
+    calculate_excess_return,
     drop_invalid_factor,
     numeric_column,
     prepare_daily,
     require_columns,
+    rolling_regression_residuals,
+    rolling_top_mean,
+    rolling_volatility,
 )
 
 _WINDOW = 21
 _FF3_MINIMUM = 15
-_BATCH_WINDOWS = 200_000
 
 
 def return_skewness(data: pd.DataFrame) -> pd.DataFrame:
@@ -49,7 +47,7 @@ def return_skewness(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'rf'})
     result = prepare_daily(data)
-    excess = _excess_return(result).to_numpy(dtype='float64')
+    excess = calculate_excess_return(result).to_numpy(dtype='float64')
     signal = np.full(len(result), np.nan)
     for rows in result.groupby('ticker', sort=False).indices.values():
         if len(rows) < _WINDOW:
@@ -154,8 +152,8 @@ def highest_five_day_return_to_volatility(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'rf'})
     result = prepare_daily(data)
-    top = _rolling_top_mean(result, numeric_column(result, 'ret'), 21, 5)
-    volatility = _rolling_volatility(result, _excess_return(result), 252)
+    top = rolling_top_mean(result, numeric_column(result, 'ret'), 21, 5)
+    volatility = rolling_volatility(result, calculate_excess_return(result), 252)
     result['rmax5_rvol_21d'] = top / volatility.where(volatility.gt(0))
     return drop_invalid_factor(result, 'rmax5_rvol_21d')
 
@@ -179,7 +177,7 @@ def _idiosyncratic_skewness(
     """
     require_columns(data, {'ticker', 'date', 'ret', 'rf', *factor_columns})
     result = prepare_daily(data)
-    excess = _excess_return(result).to_numpy(dtype='float64')
+    excess = calculate_excess_return(result).to_numpy(dtype='float64')
     factors = np.column_stack(
         [numeric_column(result, name).to_numpy(dtype='float64') for name in factor_columns]
     )
@@ -210,45 +208,16 @@ def _rolling_residual_skewness(
         np.ndarray: Residual skewness for each row from the 21st onward, ``NaN``
             where too few rows are valid or the fit is singular.
     """
-    y = sliding_window_view(excess, _WINDOW)
-    x = sliding_window_view(factors, _WINDOW, axis=0).transpose(0, 2, 1)
-    valid = np.isfinite(y) & np.isfinite(x).all(axis=2)
-    count = valid.sum(axis=1)
-    out = np.full(len(y), np.nan)
-    for start in range(0, len(y), _BATCH_WINDOWS):
-        block = slice(start, start + _BATCH_WINDOWS)
-        weight = valid[block]
-        y_block = np.where(weight, y[block], 0.0)
-        x_block = np.where(weight[:, :, None], x[block], 0.0)
-        design = np.concatenate([weight[:, :, None].astype('float64'), x_block], axis=2)
-        n = count[block].astype('float64')
-        enough = count[block] >= max(minimum, design.shape[2] + 1)
-        gram = np.einsum('wij,wik->wjk', design, design)
-        moment = np.einsum('wij,wi->wj', design, y_block)
-        gram[~enough] = np.eye(design.shape[2])
-        beta = np.full_like(moment, np.nan)
-        fitted = np.zeros(len(beta), dtype=bool)
-        try:
-            beta = np.linalg.solve(gram, moment[:, :, None])[:, :, 0]
-            fitted[:] = True
-        except np.linalg.LinAlgError:
-            for row in np.flatnonzero(enough):
-                try:
-                    beta[row] = np.linalg.solve(gram[row], moment[row])
-                    fitted[row] = True
-                except np.linalg.LinAlgError:
-                    continue
-        residual = np.where(weight, y_block - np.einsum('wij,wj->wi', design, beta), 0.0)
-        safe_n = np.where(enough, n, np.nan)
-        deviation = np.where(
-            weight, residual - (residual.sum(axis=1) / safe_n)[:, None], 0.0
-        )
-        scale = np.sqrt((deviation**2).sum(axis=1) / (safe_n - 1))
-        with np.errstate(divide='ignore', invalid='ignore'):
-            value = (deviation**3).sum(axis=1) / (safe_n * scale**3)
-        value[~(enough & fitted)] = np.nan
-        out[block] = value
-    return out
+    residual, valid, usable = rolling_regression_residuals(
+        excess, factors, _WINDOW, minimum
+    )
+    count = np.where(usable, valid.sum(axis=1), np.nan)
+    deviation = np.where(valid, residual - (residual.sum(axis=1) / count)[:, None], 0.0)
+    scale = np.sqrt((deviation**2).sum(axis=1) / (count - 1))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        value = (deviation**3).sum(axis=1) / (count * scale**3)
+    value[~usable] = np.nan
+    return value
 
 
 __all__ = [

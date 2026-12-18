@@ -4,11 +4,12 @@ import pandas as pd
 
 from modules.factors.utils import (
     book_equity,
+    calculate_change_scaled_by_total_assets,
+    calculate_lagged_monthly_return,
     calculate_momentum,
     calculate_quarterly_rolling_stats,
     calculate_trailing_sum,
     drop_invalid_factor,
-    lag_by_months,
     lag_quarterly_values,
     numeric_column,
     prepare_prices,
@@ -329,9 +330,7 @@ def annual_seasonality_year_one(data: pd.DataFrame) -> pd.DataFrame:
     require_columns(data, {'ticker', 'date', 'adjusted_close'})
     result = prepare_prices(data)
     price = result['adjusted_close']
-    result['seas_1_1an'] = (
-        lag_by_months(result, price, 12) / lag_by_months(result, price, 13) - 1
-    )
+    result['seas_1_1an'] = calculate_lagged_monthly_return(result, price, 12)
     return drop_invalid_factor(result, 'seas_1_1an')
 
 
@@ -397,8 +396,7 @@ def tax_expense_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     tax = calculate_trailing_sum(result, 'income_taxes', quarters=4)
-    change = tax - lag_quarterly_values(result, tax, quarters=4)
-    result['tax_gr1a'] = change / numeric_column(result, 'total_assets')
+    result['tax_gr1a'] = calculate_change_scaled_by_total_assets(result, tax)
     return drop_invalid_factor(result, 'tax_gr1a')
 
 

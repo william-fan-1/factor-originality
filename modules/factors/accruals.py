@@ -3,6 +3,8 @@
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_change_scaled_by_total_assets,
+    calculate_trailing_operating_accruals,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
@@ -53,14 +55,12 @@ def cowc_growth(data: pd.DataFrame) -> pd.DataFrame:
     short_term_debt = pd.to_numeric(
         result['short_term_debt'], errors='coerce'
     )
-    total_assets = pd.to_numeric(result['total_assets'], errors='coerce')
     cowc = (
         current_assets - cash
     ) - (
         current_liabilities - short_term_debt
     )
-    lagged_cowc = lag_quarterly_values(result, cowc, quarters=4)
-    result['cowc_grwth'] = (cowc - lagged_cowc) / total_assets
+    result['cowc_grwth'] = calculate_change_scaled_by_total_assets(result, cowc)
     return drop_invalid_factor(result, 'cowc_grwth')
 
 
@@ -102,7 +102,7 @@ def operating_accruals_to_assets(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    accruals, _ = _trailing_operating_accruals(result)
+    accruals, _ = calculate_trailing_operating_accruals(result)
     total_assets = pd.to_numeric(result['total_assets'], errors='coerce')
     result['op_accrl_assts'] = accruals / total_assets
     return drop_invalid_factor(result, 'op_accrl_assts')
@@ -136,7 +136,7 @@ def operating_accruals_percent(data: pd.DataFrame) -> pd.DataFrame:
         {'ticker', 'period_end', 'net_income', 'operating_cash_flow'},
     )
     result = data.copy()
-    accruals, net_income = _trailing_operating_accruals(result)
+    accruals, net_income = calculate_trailing_operating_accruals(result)
     result['op_accrls_pct'] = accruals / net_income.abs()
     return drop_invalid_factor(result, 'op_accrls_pct')
 
@@ -226,26 +226,6 @@ def _annual_total_accruals(data: pd.DataFrame) -> pd.Series:
         changes.append(values - lag_quarterly_values(data, values, quarters=4))
     delta_assets, delta_liabilities, delta_cash = changes
     return delta_assets - delta_liabilities - delta_cash
-
-
-def _trailing_operating_accruals(
-    data: pd.DataFrame,
-) -> tuple[pd.Series, pd.Series]:
-    """Calculate TTM operating accruals and their net-income component.
-
-    Args:
-        data (pd.DataFrame): Quarterly panel containing net income and operating
-            cash flow.
-
-    Returns:
-        tuple[pd.Series, pd.Series]: TTM operating accruals and TTM net income,
-            both aligned to ``data``.
-    """
-    net_income = calculate_trailing_sum(data, 'net_income', quarters=4)
-    operating_cash_flow = calculate_trailing_sum(
-        data, 'operating_cash_flow', quarters=4
-    )
-    return net_income - operating_cash_flow, net_income
 
 
 __all__ = [

@@ -3,6 +3,9 @@
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_change_scaled_by_total_assets,
+    calculate_noncurrent_operating_assets,
+    calculate_noncurrent_operating_liabilities,
     calculate_trailing_sum,
     drop_invalid_factor,
     lag_quarterly_values,
@@ -118,8 +121,7 @@ def financial_liabilities_change(data: pd.DataFrame) -> pd.DataFrame:
     )
     result = data.copy()
     liabilities = _financial_liabilities(result)
-    change = liabilities - lag_quarterly_values(result, liabilities, quarters=4)
-    result['fnl_gr1_a'] = change / numeric_column(result, 'total_assets')
+    result['fnl_gr1_a'] = calculate_change_scaled_by_total_assets(result, liabilities)
     return drop_invalid_factor(result, 'fnl_gr1_a')
 
 def net_financial_assets_change(data: pd.DataFrame) -> pd.DataFrame:
@@ -163,8 +165,7 @@ def net_financial_assets_change(data: pd.DataFrame) -> pd.DataFrame:
         + numeric_column(result, 'investment_and_advances').fillna(0.0)
     )
     net_assets = financial_assets - _financial_liabilities(result)
-    change = net_assets - lag_quarterly_values(result, net_assets, quarters=4)
-    result['nfna_gr1_a'] = change / numeric_column(result, 'total_assets')
+    result['nfna_gr1_a'] = calculate_change_scaled_by_total_assets(result, net_assets)
     return drop_invalid_factor(result, 'nfna_gr1_a')
 
 def net_operating_assets_to_assets(data: pd.DataFrame) -> pd.DataFrame:
@@ -207,17 +208,11 @@ def net_operating_assets_to_assets(data: pd.DataFrame) -> pd.DataFrame:
     current_liabilities = numeric_column(result, 'current_liabilities')
     operating_assets = (
         (current_assets - numeric_column(result, 'cash_and_equivalents'))
-        + (
-            assets - current_assets
-            - numeric_column(result, 'investment_and_advances').fillna(0.0)
-        )
+        + calculate_noncurrent_operating_assets(result)
     )
     operating_liabilities = (
         (current_liabilities - numeric_column(result, 'short_term_debt').fillna(0.0))
-        + (
-            numeric_column(result, 'total_liabilities') - current_liabilities
-            - numeric_column(result, 'long_term_debt')
-        )
+        + calculate_noncurrent_operating_liabilities(result)
     )
     result['noa_assts'] = (operating_assets - operating_liabilities) / assets
     return drop_invalid_factor(result, 'noa_assts')
@@ -257,13 +252,8 @@ def noncurrent_operating_liabilities_change(data: pd.DataFrame) -> pd.DataFrame:
         },
     )
     result = data.copy()
-    liabilities = (
-        numeric_column(result, 'total_liabilities')
-        - numeric_column(result, 'current_liabilities')
-        - numeric_column(result, 'long_term_debt')
-    )
-    change = liabilities - lag_quarterly_values(result, liabilities, quarters=4)
-    result['ncol_gr1_a'] = change / numeric_column(result, 'total_assets')
+    liabilities = calculate_noncurrent_operating_liabilities(result)
+    result['ncol_gr1_a'] = calculate_change_scaled_by_total_assets(result, liabilities)
     return drop_invalid_factor(result, 'ncol_gr1_a')
 
 def _financial_liabilities(data: pd.DataFrame) -> pd.Series:

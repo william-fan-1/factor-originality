@@ -4,21 +4,23 @@ import numpy as np
 import pandas as pd
 from numpy.lib.stride_tricks import sliding_window_view
 
-from modules.factors.low_risk import _excess_return, _rolling_correlation
 from modules.factors.utils import (
+    calculate_change_scaled_by_total_assets,
+    calculate_excess_return,
+    calculate_lagged_monthly_return,
     calculate_trailing_sum,
     drop_invalid_factor,
-    lag_by_months,
     lag_quarterly_values,
     numeric_column,
     prepare_daily,
     prepare_prices,
     require_columns,
+    rolling_correlation,
+    rolling_regression_residuals,
 )
 
 _COSKEW_WINDOW = 21
 _COSKEW_MINIMUM = 15
-_BATCH_WINDOWS = 200_000
 
 
 def market_correlation(data: pd.DataFrame) -> pd.DataFrame:
@@ -51,12 +53,12 @@ def market_correlation(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'mktrf', 'rf'})
     result = prepare_daily(data)
-    excess = _excess_return(result)
+    excess = calculate_excess_return(result)
     market = numeric_column(result, 'mktrf')
     ticker = result['ticker']
     stock_3d = sum(excess.groupby(ticker, sort=False).shift(lag) for lag in range(3))
     market_3d = sum(market.groupby(ticker, sort=False).shift(lag) for lag in range(3))
-    result['corr_1260d'] = _rolling_correlation(result, stock_3d, market_3d, 1260)
+    result['corr_1260d'] = rolling_correlation(result, stock_3d, market_3d, 1260)
     return drop_invalid_factor(result, 'corr_1260d')
 
 
@@ -92,7 +94,7 @@ def coskewness(data: pd.DataFrame) -> pd.DataFrame:
     """
     require_columns(data, {'ticker', 'date', 'ret', 'mktrf', 'smb', 'hml', 'rf'})
     result = prepare_daily(data)
-    excess = _excess_return(result).to_numpy(dtype='float64')
+    excess = calculate_excess_return(result).to_numpy(dtype='float64')
     factors = np.column_stack(
         [numeric_column(result, name).to_numpy(dtype='float64')
          for name in ('mktrf', 'hml', 'smb')]
@@ -347,9 +349,7 @@ def _annual_seasonality(
     result = prepare_prices(data)
     price = result['adjusted_close']
     returns = [
-        lag_by_months(result, price, 12 * year)
-        / lag_by_months(result, price, 12 * year + 1)
-        - 1
+        calculate_lagged_monthly_return(result, price, 12 * year)
         for year in range(first_year, last_year + 1)
     ]
     result[column] = pd.concat(returns, axis=1).mean(axis=1, skipna=False)
@@ -370,10 +370,7 @@ def _balance_sheet_change(data: pd.DataFrame, item: str, column: str) -> pd.Data
     """
     require_columns(data, {'ticker', 'period_end', item, 'total_assets'})
     result = data.copy()
-    values = numeric_column(result, item)
-    assets = numeric_column(result, 'total_assets')
-    change = values - lag_quarterly_values(result, values, quarters=4)
-    result[column] = change / assets.where(assets.gt(0))
+    result[column] = calculate_change_scaled_by_total_assets(result, numeric_column(result, item))
     return drop_invalid_factor(result, column)
 
 
@@ -388,51 +385,19 @@ def _rolling_coskewness(excess: np.ndarray, factors: np.ndarray) -> np.ndarray:
         np.ndarray: Coskewness for each row from the 21st onward, ``NaN`` where
             fewer than 15 rows in the window are valid or the fit is singular.
     """
-    y = sliding_window_view(excess, _COSKEW_WINDOW)
-    x = sliding_window_view(factors, _COSKEW_WINDOW, axis=0).transpose(0, 2, 1)
-    valid = np.isfinite(y) & np.isfinite(x).all(axis=2)
-    count = valid.sum(axis=1)
-    out = np.full(len(y), np.nan)
-    for start in range(0, len(y), _BATCH_WINDOWS):
-        block = slice(start, start + _BATCH_WINDOWS)
-        weight = valid[block]
-        y_block = np.where(weight, y[block], 0.0)
-        x_block = np.where(weight[:, :, None], x[block], 0.0)
-        design = np.concatenate(
-            [weight[:, :, None].astype('float64'), x_block], axis=2
-        )
-        n = count[block].astype('float64')
-        enough = count[block] >= _COSKEW_MINIMUM
-        gram = np.einsum('wij,wik->wjk', design, design)
-        moment = np.einsum('wij,wi->wj', design, y_block)
-        gram[~enough] = np.eye(design.shape[2])
-        try:
-            beta = np.linalg.solve(gram, moment[:, :, None])[:, :, 0]
-            fitted_ok = np.ones(len(beta), dtype=bool)
-        except np.linalg.LinAlgError:
-            beta = np.full_like(moment, np.nan)
-            fitted_ok = np.zeros(len(beta), dtype=bool)
-            for row in np.flatnonzero(enough):
-                try:
-                    beta[row] = np.linalg.solve(gram[row], moment[row])
-                    fitted_ok[row] = True
-                except np.linalg.LinAlgError:
-                    continue
-        residual = y_block - np.einsum('wij,wj->wi', design, beta)
-        residual = np.where(weight, residual, 0.0)
-        safe_n = np.where(enough, n, np.nan)
-        market = np.where(weight, x[block][:, :, 0], 0.0)
-        demeaned = np.where(
-            weight, market - (market.sum(axis=1) / safe_n)[:, None], 0.0
-        )
-        numerator = (residual * demeaned**2).sum(axis=1) / safe_n
-        residual_scale = np.sqrt((residual**2).sum(axis=1) / safe_n)
-        market_scale = (demeaned**2).sum(axis=1) / safe_n
-        with np.errstate(divide='ignore', invalid='ignore'):
-            value = numerator / (residual_scale * market_scale)
-        value[~(enough & fitted_ok)] = np.nan
-        out[block] = value
-    return out
+    residual, valid, usable = rolling_regression_residuals(
+        excess, factors, _COSKEW_WINDOW, _COSKEW_MINIMUM
+    )
+    market = np.where(valid, sliding_window_view(factors[:, 0], _COSKEW_WINDOW), 0.0)
+    count = np.where(usable, valid.sum(axis=1), np.nan)
+    demeaned = np.where(valid, market - (market.sum(axis=1) / count)[:, None], 0.0)
+    numerator = (residual * demeaned**2).sum(axis=1) / count
+    residual_scale = np.sqrt((residual**2).sum(axis=1) / count)
+    market_scale = (demeaned**2).sum(axis=1) / count
+    with np.errstate(divide='ignore', invalid='ignore'):
+        value = numerator / (residual_scale * market_scale)
+    value[~usable] = np.nan
+    return value
 
 
 __all__ = [
