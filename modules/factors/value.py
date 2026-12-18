@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from modules.factors.utils import (
+    calculate_book_enterprise_value,
     calculate_trailing_ebitda,
     calculate_trailing_sum,
     drop_invalid_factor,
@@ -13,6 +14,7 @@ from modules.factors.utils import (
     lag_quarterly_values,
     numeric_column,
     require_columns,
+    total_debt,
 )
 
 def assets_to_market(data: pd.DataFrame) -> pd.DataFrame:
@@ -549,6 +551,95 @@ def sales_to_market(data: pd.DataFrame) -> pd.DataFrame:
     result['sale_me'] = trailing_sales / numeric_column(result, 'market_cap')
     return drop_invalid_factor(result, 'sale_me')
 
+def book_enterprise_value_to_mev(data: pd.DataFrame) -> pd.DataFrame:
+    """Calculate the canonical book-to-market enterprise value factor - Penman, Richardson, and Tuna (2007).
+
+    Construction:
+        ``BEV*(t) / MEV*(t)``, with ``BEV* = ICAPT + DLC - CHE`` (else ``SEQ* +
+        NETDEBT* + MIB``) and ``MEV* = ME + NETDEBT*``, ``NETDEBT* = DEBT* - CHE``.
+        JKP: ``bev_mev``, Table 6 p. 22.
+
+    Implementation notes:
+        ``MEV*`` follows the PDF (market equity plus net debt, with missing cash
+        counted as zero). This differs from the private market enterprise value
+        used by ``book_to_mev`` and ``ebitda_to_mev``, which also adds preferred
+        stock and minority interest. Market equity is the single cached share
+        class (JKP sums ``ME`` over a company's share classes). The PDF states
+        no sign rule for ``MEV*``, so none is applied beyond dropping
+        non-finite ratios.
+
+    Required cached columns:
+        ``ticker``, ``period_end``, ``invested_capital``, ``shareholders_equity``,
+        ``long_term_debt``, ``short_term_debt``, ``cash_and_equivalents``,
+        ``minority_interest``, and ``market_cap``.
+
+    Point-in-time handling:
+        Book enterprise value and net debt use the latest available balance
+        sheet, while market equity uses the contemporaneous trading-day market
+        capitalization.
+
+    Args:
+        data (pd.DataFrame): Point-in-time data containing the columns above.
+
+    Returns:
+        pd.DataFrame: Copy of the data with a non-null ``bev_mev`` factor column.
+    """
+    require_columns(
+        data,
+        {
+            'ticker', 'period_end', 'invested_capital', 'shareholders_equity',
+            'long_term_debt', 'short_term_debt', 'cash_and_equivalents',
+            'minority_interest', 'market_cap',
+        },
+    )
+    result = data.copy()
+    net_debt = total_debt(result) - numeric_column(result, 'cash_and_equivalents').fillna(0.0)
+    enterprise_value = numeric_column(result, 'market_cap') + net_debt
+    result['bev_mev'] = calculate_book_enterprise_value(result) / enterprise_value
+    return drop_invalid_factor(result, 'bev_mev')
+
+def equity_payout_yield(data: pd.DataFrame) -> pd.DataFrame:
+    """Calculate the canonical payout-yield factor - Boudoukh, Michaely, Richardson, and Roberts (2007).
+
+    Construction:
+        ``EQPO*(t) / ME(t)``, trailing four-quarter ``DIV* + EQBB*`` (dividends
+        plus share repurchases) over market equity.
+        JKP: ``eqpo_me``, Table 6 p. 22 (Table 5 p. 12).
+
+    Implementation notes:
+        Both flows are cached as positive magnitudes and taken in absolute
+        value. A quarter with either item missing leaves the signal missing,
+        as in ``net_payout_yield``.
+
+    Required cached columns:
+        ``ticker``, ``period_end``, ``dividends``, ``stock_repurchases``, and
+        ``market_cap``.
+
+    Point-in-time handling:
+        Dividends and repurchases are summed over four unique fiscal quarters
+        and divided by contemporaneous trading-day market capitalization. The
+        first valid signal needs four quarters of history.
+
+    Args:
+        data (pd.DataFrame): Point-in-time data containing the columns above.
+
+    Returns:
+        pd.DataFrame: Copy of the data with a non-null ``eqpo_me`` factor column.
+    """
+    require_columns(
+        data, {'ticker', 'period_end', 'dividends', 'stock_repurchases', 'market_cap'}
+    )
+    result = data.copy()
+    result['_payout'] = (
+        numeric_column(result, 'dividends').abs()
+        + numeric_column(result, 'stock_repurchases').abs()
+    )
+    trailing_payout = calculate_trailing_sum(result, '_payout', quarters=4)
+    result = result.drop(columns='_payout')
+    result['eqpo_me'] = trailing_payout / numeric_column(result, 'market_cap')
+    return drop_invalid_factor(result, 'eqpo_me')
+
+
 def _market_enterprise_value(data: pd.DataFrame) -> pd.Series:
     """Calculate market enterprise value.
 
@@ -575,6 +666,7 @@ def _market_enterprise_value(data: pd.DataFrame) -> pd.Series:
 
 __all__ = [
     'assets_to_market',
+    'book_enterprise_value_to_mev',
     'book_to_market',
     'book_to_mev',
     'debt_to_market',
@@ -582,6 +674,7 @@ __all__ = [
     'earnings_to_price',
     'ebitda_to_mev',
     'equity_net_payout',
+    'equity_payout_yield',
     'fcf_to_price',
     'net_equity_issuance',
     'net_payout_yield',

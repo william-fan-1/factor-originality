@@ -677,6 +677,16 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'func': return_skewness,
         'direction': 'low',
     },
+    'book_enterprise_value_to_mev': {
+        'column': 'bev_mev',
+        'func': book_enterprise_value_to_mev,
+        'direction': 'high',
+    },
+    'equity_payout_yield': {
+        'column': 'eqpo_me',
+        'func': equity_payout_yield,
+        'direction': 'high',
+    },
 }
 
 
