@@ -1067,11 +1067,41 @@ def calculate_change_scaled_by_total_assets(
     change = values - lag_quarterly_values(data, values, quarters=quarters)
     return change / assets.where(assets.gt(0))
 
+def calculate_book_enterprise_value(data: pd.DataFrame) -> pd.Series:
+    """Calculate JKP ``BEV*``, the book value of equity plus net debt.
+
+    ``BEV* = ICAPT + DLC - CHE`` where missing ``DLC`` and ``CHE`` count as zero;
+    where invested capital is unavailable, ``BEV* = SEQ* + NETDEBT* + MIB`` with
+    ``NETDEBT* = DEBT* - CHE`` (Table 5 p. 13).
+
+    Args:
+        data (pd.DataFrame): Data containing ``invested_capital``,
+            ``shareholders_equity``, ``long_term_debt``, ``short_term_debt``,
+            ``cash_and_equivalents`` and ``minority_interest``.
+
+    Returns:
+        pd.Series: Book enterprise value aligned to ``data``. Missing cash and
+            minority interest count as zero and either debt item may be missing.
+    """
+    cash = numeric_column(data, 'cash_and_equivalents').fillna(0.0)
+    preferred = (
+        numeric_column(data, 'invested_capital')
+        + numeric_column(data, 'short_term_debt').fillna(0.0)
+        - cash
+    )
+    fallback = (
+        numeric_column(data, 'shareholders_equity')
+        + (total_debt(data) - cash)
+        + numeric_column(data, 'minority_interest').fillna(0.0)
+    )
+    return preferred.fillna(fallback)
+
 
 __all__ = [
     'add_index_membership',
     'align_data',
     'book_equity',
+    'calculate_book_enterprise_value',
     'calculate_change_scaled_by_total_assets',
     'calculate_dollar_volume',
     'calculate_excess_return',

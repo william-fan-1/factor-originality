@@ -4,6 +4,7 @@ import pandas as pd
 
 from modules.factors.utils import (
     book_equity,
+    calculate_book_enterprise_value,
     calculate_dollar_volume,
     calculate_trailing_ebitda,
     calculate_trailing_sum,
@@ -368,21 +369,22 @@ def return_net_operating_assets(data: pd.DataFrame) -> pd.DataFrame:
     """Calculate the canonical return on net operating assets factor - Soliman (2008).
 
     Construction:
-        ``EBIT(t) / BEV(t)``, where ``BEV = SEQ + (DLTT + DLC - CHE) + MIB``
-        and EBIT is TTM operating income.
+        ``EBIT(t) / BEV(t)``, where ``BEV = ICAPT + DLC - CHE`` (else ``SEQ* +
+        NETDEBT* + MIB``) and EBIT is TTM operating income.
         JKP: ``ebit_bev``, Table 6 p. 19.
 
     Implementation notes:
-        JKP prefers ``BEV = ICAPT + DLC - CHE`` and falls back to the form above.
-        Invested capital (ICAPT) is not cached, so only the fallback is used.
-        Either debt item may be missing (but not both); missing cash and
-        minority interest count as zero. EBIT is the cached ``operating_income``
-        (Compustat OIADPQ). The PDF states no positivity rule for BEV.
+        ``BEV`` is built by ``calculate_book_enterprise_value``: JKP's preferred
+        ``ICAPT + DLC - CHE`` where invested capital is cached, otherwise the
+        ``SEQ* + NETDEBT* + MIB`` fallback. Either debt item may be missing (but
+        not both); missing cash and minority interest count as zero. EBIT is the
+        cached ``operating_income`` (Compustat OIADPQ). The PDF states no
+        positivity rule for BEV.
 
     Required cached columns:
-        ``ticker``, ``period_end``, ``operating_income``, ``shareholders_equity``,
-        ``long_term_debt``, ``short_term_debt``, ``cash_and_equivalents``, and
-        ``minority_interest``.
+        ``ticker``, ``period_end``, ``operating_income``, ``invested_capital``,
+        ``shareholders_equity``, ``long_term_debt``, ``short_term_debt``,
+        ``cash_and_equivalents``, and ``minority_interest``.
 
     Point-in-time handling:
         Operating income is summed over four unique fiscal quarters and divided
@@ -398,23 +400,14 @@ def return_net_operating_assets(data: pd.DataFrame) -> pd.DataFrame:
     require_columns(
         data,
         {
-            'ticker', 'period_end', 'operating_income', 'shareholders_equity',
-            'long_term_debt', 'short_term_debt', 'cash_and_equivalents',
-            'minority_interest',
+            'ticker', 'period_end', 'operating_income', 'invested_capital',
+            'shareholders_equity', 'long_term_debt', 'short_term_debt',
+            'cash_and_equivalents', 'minority_interest',
         },
     )
     result = data.copy()
     ebit = calculate_trailing_sum(result, 'operating_income', quarters=4)
-    debt = numeric_column(result, 'long_term_debt').add(
-        numeric_column(result, 'short_term_debt'), fill_value=0.0
-    )
-    net_debt = debt - numeric_column(result, 'cash_and_equivalents').fillna(0.0)
-    book_enterprise_value = (
-        numeric_column(result, 'shareholders_equity')
-        + net_debt
-        + numeric_column(result, 'minority_interest').fillna(0.0)
-    )
-    result['ebit_bev'] = ebit / book_enterprise_value
+    result['ebit_bev'] = ebit / calculate_book_enterprise_value(result)
     return drop_invalid_factor(result, 'ebit_bev')
 
 def turnover_variation(data: pd.DataFrame) -> pd.DataFrame:
