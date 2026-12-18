@@ -212,7 +212,7 @@ def _effective_filing_dates(
         targets = pd.DatetimeIndex(candidate_dates.loc[group.index])
         positions = dates.searchsorted(targets, side='left')
         valid = positions < len(dates)
-        values = np.full(len(group), np.datetime64('NaT'), dtype='datetime64[ns]')
+        values = np.full(len(group), np.datetime64('NaT', 'ns'), dtype='datetime64[ns]')
         values[valid] = dates.to_numpy()[positions[valid]]
         available.loc[group.index] = values
     return available

@@ -103,6 +103,7 @@ def calculate_factor_return_data(
 
     return (
         pd.concat(return_series, axis=1, join='outer')
+        .copy()  # consolidate the many one-column blocks before reset_index inserts 'date'
         .sort_index()
         .rename_axis('date')
         .reset_index()
