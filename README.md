@@ -40,7 +40,7 @@ factor-originality/
 ```
 
 ## Usage
-The raw data and factor caches live in `data/`, which is not tracked by git, so you rebuild them yourself. Everything is pulled from [WRDS](https://wrds-www.wharton.upenn.edu/) (CRSP and Compustat), so you need a WRDS account with access to both. Put your login name in a `.env` file at the project root as `WRDS_USERNAME=<your username>` and run all commands below from the project root.
+The raw data and factor caches live in `data/`, which is not tracked by git, so you rebuild them yourself. Everything is pulled from [WRDS](https://wrds-www.wharton.upenn.edu/) (CRSP and Compustat), so you need a WRDS account with access to both. Install the dependencies in a virtual environment with `pip install -r requirements.txt`, then `pip install --no-deps wrds==3.5.0` (`wrds` declares an older pandas than this project uses, so it is installed separately). Put your login name in a `.env` file at the project root as `WRDS_USERNAME=<your username>` and run all commands below from the project root.
 
 **1. Build the universe.** The universe is a point-in-time reconstruction of the S&P 500, not today's constituents. `build_crsp_universe.py` takes CRSP's historical index membership list (keyed by PERMNO, so ticker changes, share classes and reused tickers cannot mix companies) and keeps every security that was in the index at any point in the period, along with the dates it was a member.
 
