@@ -1,0 +1,28 @@
+# Versions the project was developed and tested with.
+#
+# wrds 3.5.0 declares pandas<2.3, but this project runs on pandas 3.x, so install
+# wrds without letting it constrain pandas:
+#     pip install -r requirements.txt
+#     pip install --no-deps wrds==3.5.0
+# (pip will report the pandas mismatch with `pip check`; it is expected.)
+
+# Data retrieval (WRDS: CRSP, Compustat)
+psycopg2-binary==2.9.13
+SQLAlchemy==2.0.54
+python-dotenv==1.2.4
+pyarrow==25.0.1
+
+# Factor construction and redundancy analysis
+numpy==2.5.3
+pandas==3.0.6
+scipy==1.18.1
+scikit-learn==1.9.1
+celer==0.7.4
+joblib==1.6.0
+
+# Notebooks and plots
+matplotlib==3.11.2
+seaborn==0.13.2
+tqdm==4.70.1
+ipykernel==7.4.0
+ipywidgets==8.1.9
