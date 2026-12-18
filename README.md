@@ -94,7 +94,7 @@ Factors are left out, rather than approximated, when the JKP documentation is am
 | Investment | `lnoa_gr1a` | Ambiguous spec | The PDF is inconsistent: the name says "scaled by average assets" but the formula divides by the change in assets, which can be near zero. |
 | Investment | `mispricing_mgmt` | Missing dependency | Stambaugh-Yuan composite of rank-averaged anomalies; several inputs and the rank construction are not built. |
 | Investment | `seas_2_5na` | Ambiguous spec | "Non-annual lags from year t-2 to t-5" does not say which monthly lags are included. |
-| Low Leverage | `age` | Data semantics | Firm age needs each firm's first CRSP/Compustat observation; the price cache starts in 2000, so age would be capped and wrong for older firms. |
+| Low Leverage | `age` | Data semantics | Firm age needs each firm's first CRSP/Compustat observation; the price cache starts in 2004, so age would be capped and wrong for older firms. |
 | Low Leverage | `ni_ivol` | Ambiguous spec | Rolling regression "split into n groups" with no window length, group count or frequency. |
 | Low Risk | `beta_dimson_21d` | Ambiguous spec | "As described in Dimson (1979)": no number of market leads and lags, and no rule for combining the coefficients. |
 | Low Risk | `earnings_variability` | Ambiguous spec | A 60-month standard deviation with no sampling frequency (annual vs. quarterly) or minimum observations. |
@@ -108,7 +108,7 @@ Factors are left out, rather than approximated, when the JKP documentation is am
 | Quality | `qmj` | Missing dependency | Composite that includes `qmj_safety`. |
 | Seasonality | `kz_index` | Ambiguous spec | A "number of observations <= 12" rule that does not say what is counted and conflicts with the missing-lag rule. |
 | Seasonality | `lti_gr1a` | Data semantics | Needs investment and advances; the quarterly item is populated for only about 5% of firm-quarters (the annual item would need alignment). |
-| Seasonality | `seas_11_15an` | Insufficient history | A 15-year lookback against about 24 years of cached prices leaves too few valid years. |
+| Seasonality | `seas_11_15an` | Insufficient history | A 15-year lookback against about 20 years of cached prices leaves too few valid years. |
 | Seasonality | `seas_11_15na` | Ambiguous spec | Unspecified lag set, plus the same history problem as `seas_11_15an`. |
 | Seasonality | `seas_16_20an` | Insufficient history | A 20-year lookback leaves under four years of signals. |
 | Short-Term Reversal | `iskew_hxz4_21d` | Missing dependency | Needs the Hou-Xue-Zhang q-factor returns. |
