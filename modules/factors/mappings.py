@@ -15,6 +15,8 @@ from modules.factors.profit_growth import *
 from modules.factors.profitability import *
 from modules.factors.quality import *
 from modules.factors.seasonality import *
+from modules.factors.short_term_reversal import *
+from modules.factors.size import *
 from modules.factors.value import *
 
 FactorFunction = Callable[[pd.DataFrame], pd.DataFrame]
@@ -629,6 +631,51 @@ FACTOR_MAPPINGS: dict[str, FactorDefinition] = {
         'column': 'sti_gr1a',
         'func': short_term_investments_change,
         'direction': 'high',
+    },
+    'amihud_illiquidity': {
+        'column': 'ami_126d',
+        'func': amihud_illiquidity,
+        'direction': 'high',
+    },
+    'dollar_trading_volume': {
+        'column': 'dolvol_126d',
+        'func': dollar_trading_volume,
+        'direction': 'low',
+    },
+    'market_equity': {
+        'column': 'market_equity',
+        'func': market_equity,
+        'direction': 'low',
+    },
+    'price_per_share': {
+        'column': 'prc',
+        'func': price_per_share,
+        'direction': 'low',
+    },
+    'research_to_market': {
+        'column': 'rd_me',
+        'func': research_to_market,
+        'direction': 'high',
+    },
+    'idiosyncratic_skewness_capm_21d': {
+        'column': 'iskew_capm_21d',
+        'func': idiosyncratic_skewness_capm_21d,
+        'direction': 'low',
+    },
+    'idiosyncratic_skewness_ff3_21d': {
+        'column': 'iskew_ff3_21d',
+        'func': idiosyncratic_skewness_ff3_21d,
+        'direction': 'low',
+    },
+    'highest_five_day_return_to_volatility': {
+        'column': 'rmax5_rvol_21d',
+        'func': highest_five_day_return_to_volatility,
+        'direction': 'low',
+    },
+    'return_skewness': {
+        'column': 'rskew_21d',
+        'func': return_skewness,
+        'direction': 'low',
     },
 }
 
