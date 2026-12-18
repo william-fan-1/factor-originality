@@ -49,6 +49,7 @@ _QUARTERLY_ITEMS = {
     'piq': 'pretax_income',
     'spiq': 'special_items',
     'nopiq': 'nonoperating_income',
+    'icaptq': 'invested_capital',
 }
 
 # Compustat cash-flow items are reported year-to-date within each fiscal year
@@ -77,7 +78,7 @@ METRICS = [
     'operating_cash_flow', 'capital_expenditures', 'depreciation_amortization',
     'stock_issuance', 'stock_repurchases', 'dividends', 'debt_issuance', 'debt_repayment',
     'research_and_development',
-    'pretax_income', 'special_items', 'nonoperating_income',
+    'pretax_income', 'special_items', 'nonoperating_income', 'invested_capital',
     'short_term_debt_change',
 ]
 
@@ -112,7 +113,8 @@ def load_fundamentals(
     null where the firm reports no R&D. ``pretax_income`` (``piq``),
     ``special_items`` (``spiq``) and ``nonoperating_income`` (``nopiq``) are
     discrete quarterly income-statement amounts, null where Compustat reports
-    nothing. ``short_term_debt_change`` (``dlcchy``) is a year-to-date
+    nothing. ``invested_capital`` (``icaptq``) is a balance-sheet value, null
+    where Compustat reports nothing. ``short_term_debt_change`` (``dlcchy``) is a year-to-date
     cash-flow item differenced to discrete quarters; unlike issuance and
     repayment it keeps its sign (positive is a net increase in debt).
     Compustat's quarterly file has no long-term debt change item (``ltdch`` is annual only).
